@@ -30,8 +30,9 @@ Rules for this file:
 - 2026-12-28: only things that are allowed to be downloaded get downloaded. Copy-protected shows and films are cards that open the app they live in. No torrents.
 - 2026-12-28: MCP clients get read access and a suggestion box. Personal things stay out unless the owner allows one item at a time.
 - 2026-12-28: it gets goals of its own, inside purposes and limits only the owner can write, with one switch that stops all of it. It can't touch the lock, personal things, its own code or its own limits.
-- 2026-12-28: it talks, by text first and then by voice, with models that run on the hub. No paid AI service runs in the background.
+- 2026-12-28: it talks, by text first and then by voice.
 - 2026-12-28: search picks its route per question. Published comparisons (https://arxiv.org/html/2502.11371v2) find plain search better for simple questions and graphs better when an answer needs several links, so the graph route has to earn its place on our own questions.
+- 2026-12-28: the thinking is done through the owner's own AI subscription, inside a nightly cap, and not by a model on the hub. Local models are parked for now, and so are the steps that need one. Personal things still don't go to it unless the owner allows an item.
 
 ## Phases
 
@@ -123,12 +124,12 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| C6 | Search over everything, by words and by meaning, with a small model on the hub | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | todo | hub | |
+| C6 | Search over everything by words, with other spellings, both languages and related words added to each item overnight | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | todo | hub | |
 | C8 | 100 real questions with their right answers, a third of them needing two links or more | They are written before the search they test, and the score of C6 on each kind is recorded | todo | search | owner |
 | C9 | Read the question first: who, what, when, which language, and whether the map is needed at all | The right route is picked for at least 85 of the 100, and simple questions take no longer than with C6 alone | todo | search | |
 | C10 | Start from the best hits and let importance spread through the links (personalised PageRank), so things reached from several sides rise | On the questions needing two links or more, the right item is in the first five at least 15 points more often than with C6, in under a second on 100,000 links | todo | search, graph | |
 | C11 | A second look: work out what is still missing and search again from what was just found, three rounds at most | At least a quarter of the questions C10 missed are now found, and it stops when a round brings nothing new | todo | search, graph | |
-| C12 | Reorder the best 50 with a small model that reads the question and the item together | The right item is first more often than without it and the whole search stays under 1.5 seconds, otherwise it is left out | todo | search | |
+| C12 | Reorder the best 50 with a small model that reads the question and the item together | The right item is first more often than without it and the whole search stays under 1.5 seconds, otherwise it is left out | blocked: needs a local model, parked 2026-12-28 | search | |
 | C13 | Show the route behind every answer, and say so when there is nothing | Each answer lists the links it came through, and ten questions about things that aren't stored all get "not here" and no guess | todo | search, web | |
 
 ## Phase D: A library that looks after itself
@@ -142,7 +143,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | D5 | Score how likely each download is to be watched | Replayed on the recorded history, it keeps more of what was later opened than simply keeping the newest | todo | ranking | |
 | D6 | Replace the lowest scores when a type reaches its limit, through a 30-day bin | Filling the limit in a test never removes anything liked, and an item restored on day 29 plays | todo | hub | |
 | D7 | Drop folder for films and songs the owner already has | A dropped file shows up in the library within a minute with its title, and is never replaced | todo | hub | |
-| D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | todo | search, hub | |
+| D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | blocked: needs a local model, parked 2026-12-28 | search, hub | |
 | D9 | Find pictures by describing them | At least 30 of 40 plain descriptions bring the right picture in the first ten | todo | search, hub | |
 
 ## Phase E: Personal things, locked
@@ -179,7 +180,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | F5 | MCP server for reading: search, neighbours, paths, groups and gaps | Two different MCP clients answer ten set questions with links to the items, and there is no tool that writes | todo | mcp | |
 | F6 | MCP suggestions for links, sources and ranking changes | A suggestion changes nothing until it is approved or passes its trial, and one without evidence is refused | todo | mcp | |
 | F7 | Keep personal things away from MCP clients unless one item is allowed | 20 attempts to get at them fail, including instructions hidden inside a saved web page, and every allowed item is in a log | todo | mcp, security | |
-| F8 | Patterns in personal things with a small model on the hub's own graphics card | It finds a planted pattern with the network cable out | todo | graph, security | |
+| F8 | Patterns in personal things with a small model on the hub's own graphics card | It finds a planted pattern with the network cable out | blocked: needs a local model, parked 2026-12-28 | graph, security | |
 | F9 | A weekly page on what it learned: niches kept, sources added and dropped, what changed in the ranking | Four weeks of pages exist and their numbers match the database | todo | web | |
 | F10 | Answer wide questions, like what is new on one side of the map this month, from nightly summaries of its groups | Ten wide questions get answers where every sentence links to the items behind it | todo | search, graph | |
 
@@ -200,7 +201,8 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| H1 | Pick the small model that does the thinking on the hub's 4 GB card | Three models get the same 30 planning tasks and 50 questions, with right answers, speed and memory written down, and what none of them can do is listed | todo | mind | |
+| H13 | Connect the owner's AI subscription, signed in by the owner on the hub | It does 30 planning tasks and 50 questions with the right answers counted, stops at its nightly cap and when the plan's limit is near, sends no personal item, and the login shows up in no log, file or commit of ours | todo | mind, security | owner |
+| H1 | Pick the small model that does the thinking on the hub's 4 GB card | Three models get the same 30 planning tasks and 50 questions, with right answers, speed and memory written down, and what none of them can do is listed | dropped 2026-12-28: the thinking moved to the owner's AI subscription, see H13 | mind | |
 | H2 | Purposes and limits in plain words, written by the owner | They load from one file only the owner can change, and a goal that fits no purpose is refused | todo | mind | owner |
 | H3 | Goals it sets itself, from gaps in the map, guesses about the owner and its own bad numbers | In a week it comes up with at least five different ones, each with a reason, its evidence, a finish line and a limit on time, downloads and disk | todo | mind, graph | |
 | H4 | Missions from the owner in one sentence | Ten sentences each become a goal with a finish line, and it asks back when a sentence is unclear | todo | mind | |

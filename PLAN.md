@@ -33,6 +33,9 @@ Rules for this file:
 - 2026-12-28: it talks, by text first and then by voice.
 - 2026-12-28: search picks its route per question. Published comparisons (https://arxiv.org/html/2502.11371v2) find plain search better for simple questions and graphs better when an answer needs several links, so the graph route has to earn its place on our own questions.
 - 2026-12-28: the thinking is done through the owner's own AI subscription, inside a nightly cap, and not by a model on the hub. Local models are parked for now, and so are the steps that need one. Personal things still don't go to it unless the owner allows an item.
+- 2026-12-28: the app is laid out like YouTube and Reddit mixed, in the look of hosanna-ui. Big pictures, a player page with what's next, and a page and threads for every topic. No logos, names or colours of theirs.
+- 2026-12-28: locked files use the age format (https://github.com/FiloSottile/age) with the board as a hardware plugin, so they can still be opened with a well-known tool if this project is gone.
+- 2026-12-28: the board starts from an MIT design that already runs ML-KEM-768 on the same chip (https://github.com/rajibdash/mldsa-fpga). It is new and its author calls it a demo, so it gets tested like our own code. The fallback is mlkem-native in C on a small RISC-V core.
 
 ## Phases
 
@@ -63,13 +66,13 @@ The riskiest technical part, so it goes first. If it doesn't fit on the board, t
 |---|---|---|---|---|---|
 | A1 | Repository layout and CI: hub, web, board and docs folders, build and tests on every push | CI passes on main, and a test broken on purpose makes it fail | todo | infra | |
 | A2 | Write down what the lock protects against and what it doesn't | docs/security.md lists each attacker (stolen disk, stolen board, both together, hub taken over with the board plugged in) with what they get, and every claim names its test or says untested | todo | security | |
-| A3 | File format for locked files: a random key per file, encrypted in chunks, the key wrapped with ML-KEM-768 and X25519 together | The official ML-KEM vectors pass, and changing, swapping, dropping or cutting off any chunk is refused in tests | todo | security | |
+| A3 | Lock files in the age format, with the board as an age hardware plugin using ML-KEM-768 together with an ordinary elliptic curve key | A locked file opens with the standard age program and our plugin, the official ML-KEM vectors pass, and changing, swapping, dropping or cutting off any chunk is refused in tests | todo | security | |
 
 ### A.2 On the board
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| A4 | ML-KEM-768 unwrapping on a small RISC-V core on the FPGA, plain C first and no custom hardware yet | It meets timing, the space used is written down, and every official decapsulation vector passes over USB on the real board | todo | board | |
+| A4 | Port the ready-made ML-KEM-768 design for this chip to the Mimas A7 Mini, without the signature, secure boot and DDR3 parts | It meets timing, the space used is written down, and every official decapsulation vector passes over USB on the real board | todo | board | |
 | A5 | Serial protocol between hub and board with lengths, checksums and timeouts | 10,000 random and broken frames don't hang the board, and pulling the cable in the middle of a request recovers after plugging it back in | todo | board | |
 | A6 | Where the board keeps its key, and how the key gets there once | No serial command returns the key, and docs/security.md records what came out when we tried to read it through the programming port, since that port shares the same USB cable | todo | board, security | |
 
@@ -93,18 +96,29 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | B3 | Article reader that turns a page into clean text and pictures | 30 pages from different sites are readable, and a test page full of scripts and trackers makes no request to anyone else | todo | hub, web | |
 | B4 | Cards for shows, films and songs that live in another app | 20 titles open in the right place on the phone, and nothing copy-protected is stored | todo | web | |
 | B5 | First sources and favourites, kept in a file outside the repository | The file loads, an example with made-up entries is in the repo, and a check fails the build if the real one is ever added | todo | hub | owner |
+| B17 | Posts from Reddit, Mastodon and Bluesky through what they offer publicly, and links only for Instagram and X | Ten real accounts or communities run for 48 hours with no duplicates and inside each site's limits, and one that refuses us shows as failing and isn't retried in a loop | todo | hub | |
+| B18 | Pictures from Wikimedia Commons and NASA | 200 pictures come in, each showing who made it and its licence, and none comes twice in different sizes | todo | hub | |
+| B19 | Save any page for good from the share menu, with a Shortcut on the iPhone and a button in the laptop's browser | A shared page shows up within 10 seconds, still opens with its pictures when the original site is blocked, and is never replaced by the library's clean-up | todo | hub, web | |
 
-### B.2 The feed
+### B.2 Screens
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
+| B14 | A clickable mock of home, the item page, a topic page and the map, before any real screen is built | The owner has used it on the phone and the laptop, asked for changes and got them, and the agreed screens are in docs/ | todo | web | owner |
 | B6 | Sign-in with a passkey, reachable only on the private network | A device that was never paired is refused, too many wrong tries get a 429, and the port doesn't answer from the public internet | todo | hub, security | |
-| B7 | The feed on phone and laptop, with cards for articles, videos, songs, podcasts and pictures | 500 cards scroll at 60 fps on the phone, and loading, empty, offline and failed all have a designed screen | todo | web | |
+| B7 | Home on phone and laptop: a grid of big pictures with topics along the top and down the side, and cards for articles, videos, songs, podcasts, pictures and posts | 500 cards scroll at 60 fps on the phone, one column there and up to four on the laptop, and loading, empty, offline and failed all have a designed screen | todo | web | |
+| B15 | Item page: the player or article on top, what's next beside it, and a thread below with the owner's notes, comments saved from the source and why it was shown | One item of every type opens in under a second on the private network, a note and its replies survive a restart, and a saved comment with a script in it does nothing | todo | web, hub | |
+| B16 | A page for every topic, like a small community: follow, mute, and sort by best, new or top | Muting a topic takes it out of the next cards, the three orders give the right first ten on test data, and a new topic from B11 gets its page by itself | todo | web, ranking | |
+| B12 | Offline copies on phone and laptop | With the hub switched off the last 200 cards still open, and likes made offline arrive after it comes back | todo | web | |
+
+### B.3 What it shows
+
+| Step | What | Done when | Status | Area | Owner |
+|---|---|---|---|---|---|
 | B8 | Like, skip, save and finished, each with undo | Each one changes the next cards, undo puts them back, and all of it survives a restart of the hub | todo | hub, web | |
 | B9 | The 40/40/20 mix | In 1,000 simulated cards every ten hold 4, 4 and 2, and with one pool empty it shows fewer cards and doesn't fill up from another | todo | ranking | |
 | B10 | Close surprises with a "because you like" line | In a sample of 50, each one has a real stored link to something liked and none was shown before | todo | ranking | |
 | B11 | New niches and content types, one new thing at a time: a new niche in a familiar format, or a new format on a familiar topic | Never two in a row from the same field, "keep" gives the niche a week in the feed before it stays or goes, and "not now" keeps it away for 30 days | todo | ranking | |
-| B12 | Offline copies on phone and laptop | With the hub switched off the last 200 cards still open, and likes made offline arrive after it comes back | todo | web | |
 | B13 | One week of real use | Seven days of opens, likes and skips are recorded and compared with the gate | todo | ranking | owner |
 
 ## Phase C: The map
@@ -145,6 +159,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | D7 | Drop folder for films and songs the owner already has | A dropped file shows up in the library within a minute with its title, and is never replaced | todo | hub | |
 | D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | blocked: needs a local model, parked 2026-12-28 | search, hub | |
 | D9 | Find pictures by describing them | At least 30 of 40 plain descriptions bring the right picture in the first ten | todo | search, hub | |
+| D10 | Look after itself: weekly updates that are tested first, a message when something breaks, and a clean pause when the internet goes off | An update broken on purpose is rolled back by itself, a dead source or a full disk is reported within an hour, and a two-hour internet cut leaves no half-finished job and no false alarm | todo | hub, infra | |
 
 ## Phase E: Personal things, locked
 
@@ -153,7 +168,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
 | E1 | Paired devices open while the board is in, and lock when it's pulled | Within 10 seconds of pulling the board every device is locked, and the hub has dropped its keys from memory | todo | security | |
-| E2 | Encrypt everything personal on the hub, including the history and likes collected since B1 | 20 known phrases put in beforehand can't be found anywhere in a raw copy of the disk, or the ones that can are explained in docs/security.md | todo | security | |
+| E2 | Two databases on the hub, a plain one for public things and an encrypted one for everything personal, including the history and likes collected since B1 | 20 known phrases put in beforehand can't be found anywhere in a raw copy of the disk, or the ones that can are explained in docs/security.md | todo | security | |
 | E3 | A locked mode that still shows public content, without personal ranking | With the board out the feed still works, and nothing on screen or in the API shows a like, a note or any history | todo | hub, web | |
 | E4 | Set the real master password in the app | It opens everything with the board unplugged, and it doesn't appear in any log, file or crash report | todo | security | owner |
 | E5 | Decide if unlocking also needs a button press on the board or a face check on the phone | The choice and the reason are under Decisions, with steps added if it needs work | todo | security | owner |
@@ -189,7 +204,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
 | G1 | Ask two friends what would make them use it | Their answers are written down without names, and the steps below are changed to fit | todo | chat | owner |
-| G2 | Choose an existing, reviewed protocol for encrypted chat with post-quantum keys | The choice, the library and what was turned down are written down, and we don't invent our own | todo | chat, security | |
+| G2 | Choose an existing, reviewed protocol for encrypted chat with post-quantum keys, trying SimpleX with our own relay first | The choice, the library and what was turned down are written down, and we don't invent our own | todo | chat, security | |
 | G3 | One-to-one chat with text, photos and voice notes, keys only on the phones | Messages sent while a phone is off arrive later, and the hub's database holds nothing readable | todo | chat | |
 | G4 | Invite and remove a friend | An invite works once and expires, and a removed friend can't read or send anything new | todo | chat, security | |
 | G5 | Send a card from the feed into a chat | It opens on the friend's phone, and nothing about the owner's likes or history goes with it | todo | chat, web | |

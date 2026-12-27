@@ -29,6 +29,9 @@ Rules for this file:
 - 2026-12-28: Go for the hub (one file to copy over, and ML-KEM is in its standard library), React on hosanna-ui for the app.
 - 2026-12-28: only things that are allowed to be downloaded get downloaded. Copy-protected shows and films are cards that open the app they live in. No torrents.
 - 2026-12-28: MCP clients get read access and a suggestion box. Personal things stay out unless the owner allows one item at a time.
+- 2026-12-28: it gets goals of its own, inside purposes and limits only the owner can write, with one switch that stops all of it. It can't touch the lock, personal things, its own code or its own limits.
+- 2026-12-28: it talks, by text first and then by voice, with models that run on the hub. No paid AI service runs in the background.
+- 2026-12-28: search picks its route per question. Published comparisons (https://arxiv.org/html/2502.11371v2) find plain search better for simple questions and graphs better when an answer needs several links, so the graph route has to earn its place on our own questions.
 
 ## Phases
 
@@ -41,8 +44,9 @@ Rules for this file:
 | E | Personal things, locked | A, B | A copy of the hub's disk shows nothing personal without the board or password, and a full restore onto a clean machine matches every checksum |
 | F | It learns by itself | C, E | After four weeks at least two sources it found itself are still in use, and the share of cards liked is no lower than before |
 | G | Friends | E | Two friends chat through it for a week and the hub can't read a single message |
+| H | Its own goals, and a voice | C, E, F | In four weeks it sets at least five goals of its own and finishes three inside their limits, at least one leads to something saved that no source had brought in, and nothing it did went past its limits |
 
-A, B and C together are the first version.
+A, B and C together are the first version. H doesn't wait for G.
 
 ## Where it stands on 2026-12-28
 
@@ -104,6 +108,8 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 ## Phase C: The map
 
+### C.1 Links
+
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
 | C1 | People, works, topics, places and groups, and the links between them, filled from open data like Wikidata and MusicBrainz | Every link has a source and a date, and a query for links without one returns nothing | todo | graph | |
@@ -111,8 +117,19 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | C3 | Tap anything and see everything connected to it | Opens in under 300 ms on the phone with 100,000 links stored | todo | graph, web | |
 | C4 | Find how two things are connected | The shortest path comes back with its evidence in under a second on 100,000 links, and it says so when there isn't one | todo | graph | |
 | C5 | A map you can move around in on a phone | A busy topic shows at most 40 names with a way to see more, labels don't overlap, and it pans at 60 fps | todo | web | |
-| C6 | Search over everything, by words and by meaning, with a small model on the hub | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | todo | hub | |
 | C7 | Pick close surprises from the map | Over two weeks the share liked is at least as good as in B13 | todo | ranking, graph | |
+
+### C.2 Search that uses the map
+
+| Step | What | Done when | Status | Area | Owner |
+|---|---|---|---|---|---|
+| C6 | Search over everything, by words and by meaning, with a small model on the hub | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | todo | hub | |
+| C8 | 100 real questions with their right answers, a third of them needing two links or more | They are written before the search they test, and the score of C6 on each kind is recorded | todo | search | owner |
+| C9 | Read the question first: who, what, when, which language, and whether the map is needed at all | The right route is picked for at least 85 of the 100, and simple questions take no longer than with C6 alone | todo | search | |
+| C10 | Start from the best hits and let importance spread through the links (personalised PageRank), so things reached from several sides rise | On the questions needing two links or more, the right item is in the first five at least 15 points more often than with C6, in under a second on 100,000 links | todo | search, graph | |
+| C11 | A second look: work out what is still missing and search again from what was just found, three rounds at most | At least a quarter of the questions C10 missed are now found, and it stops when a round brings nothing new | todo | search, graph | |
+| C12 | Reorder the best 50 with a small model that reads the question and the item together | The right item is first more often than without it and the whole search stays under 1.5 seconds, otherwise it is left out | todo | search | |
+| C13 | Show the route behind every answer, and say so when there is nothing | Each answer lists the links it came through, and ten questions about things that aren't stored all get "not here" and no guess | todo | search, web | |
 
 ## Phase D: A library that looks after itself
 
@@ -125,6 +142,8 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | D5 | Score how likely each download is to be watched | Replayed on the recorded history, it keeps more of what was later opened than simply keeping the newest | todo | ranking | |
 | D6 | Replace the lowest scores when a type reaches its limit, through a 30-day bin | Filling the limit in a test never removes anything liked, and an item restored on day 29 plays | todo | hub | |
 | D7 | Drop folder for films and songs the owner already has | A dropped file shows up in the library within a minute with its title, and is never replaced | todo | hub | |
+| D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | todo | search, hub | |
+| D9 | Find pictures by describing them | At least 30 of 40 plain descriptions bring the right picture in the first ten | todo | search, hub | |
 
 ## Phase E: Personal things, locked
 
@@ -162,6 +181,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | F7 | Keep personal things away from MCP clients unless one item is allowed | 20 attempts to get at them fail, including instructions hidden inside a saved web page, and every allowed item is in a log | todo | mcp, security | |
 | F8 | Patterns in personal things with a small model on the hub's own graphics card | It finds a planted pattern with the network cable out | todo | graph, security | |
 | F9 | A weekly page on what it learned: niches kept, sources added and dropped, what changed in the ranking | Four weeks of pages exist and their numbers match the database | todo | web | |
+| F10 | Answer wide questions, like what is new on one side of the map this month, from nightly summaries of its groups | Ten wide questions get answers where every sentence links to the items behind it | todo | search, graph | |
 
 ## Phase G: Friends
 
@@ -173,3 +193,27 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | G4 | Invite and remove a friend | An invite works once and expires, and a removed friend can't read or send anything new | todo | chat, security | |
 | G5 | Send a card from the feed into a chat | It opens on the friend's phone, and nothing about the owner's likes or history goes with it | todo | chat, web | |
 | G6 | Someone else reviews the security before more people join | Their findings are fixed or listed in docs/security.md | todo | security | owner |
+
+## Phase H: Its own goals, and a voice
+
+### H.1 Goals
+
+| Step | What | Done when | Status | Area | Owner |
+|---|---|---|---|---|---|
+| H1 | Pick the small model that does the thinking on the hub's 4 GB card | Three models get the same 30 planning tasks and 50 questions, with right answers, speed and memory written down, and what none of them can do is listed | todo | mind | |
+| H2 | Purposes and limits in plain words, written by the owner | They load from one file only the owner can change, and a goal that fits no purpose is refused | todo | mind | owner |
+| H3 | Goals it sets itself, from gaps in the map, guesses about the owner and its own bad numbers | In a week it comes up with at least five different ones, each with a reason, its evidence, a finish line and a limit on time, downloads and disk | todo | mind, graph | |
+| H4 | Missions from the owner in one sentence | Ten sentences each become a goal with a finish line, and it asks back when a sentence is unclear | todo | mind | |
+| H5 | Work on a goal over several days: plan, try, check, drop dead ends | A planted goal with a known answer is finished over three nights with a power cut in the middle, and an impossible one is given up with a reason | todo | mind | |
+| H6 | Guesses about the owner, tested with a few cards | Each guess ends as yes, no or unclear within ten cards, the feed stays at 40/40/20 meanwhile, and wrong guesses planted on purpose get dropped | todo | mind, ranking | |
+| H7 | Hard limits and one off switch | 20 attempts to go past them are refused and logged (more disk, a new purpose, personal things, the lock, its own code, higher limits), and the switch stops everything within 5 seconds and stays off after a restart | todo | mind, security | |
+| H8 | A page with what it is working on, why, and what came of it | Any goal can be paused or stopped there, and the page matches the log | todo | web | |
+
+### H.2 Talking
+
+| Step | What | Done when | Status | Area | Owner |
+|---|---|---|---|---|---|
+| H9 | Chat with it in the app, answered from the library and the map | At least 40 of 50 written questions are right with a link to the items, the rest get "I don't know", and no answer names an item that isn't there | todo | mind, web | |
+| H10 | Talk to it: hold to speak, and it answers aloud, in English, Hindi or both mixed | At least 18 of 20 spoken sentences are understood, the answer starts within 3 seconds, and no audio leaves the hub and the phone | todo | mind, web | |
+| H11 | A morning brief of about a minute, to read or hear: what it found, which goals ended, what it changed about itself | 14 mornings in a row have one, everything in it links to its evidence, and an empty day is one line | todo | mind | |
+| H12 | It remembers conversations, and may speak first at most once a day | It can refer to yesterday's talk, remembers none of it with the board out, and stays quiet at night and when muted | todo | mind, security | |

@@ -17,6 +17,7 @@ var readTools = []string{
 	"sources", "find_sources", "test_source",
 	"library", "list_files", "search_files", "read_file",
 	"status", "taste", "my_items", "my_notes", "changes",
+	"bookmarks", "read_bookmark", "playlists", "read_playlist", "goals", "search_elsewhere",
 }
 
 var changeTools = []string{
@@ -24,6 +25,7 @@ var changeTools = []string{
 	"map_add", "map_change", "map_grow",
 	"add_source", "change_source", "add_topic", "change_topic", "look_for",
 	"change_work", "save_note",
+	"save_bookmark", "make_playlist", "change_playlist", "set_goal", "rest_goal",
 	"undo_change",
 }
 

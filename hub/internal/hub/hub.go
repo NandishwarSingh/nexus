@@ -55,6 +55,7 @@ type Hub struct {
 	tunes   tunes
 	hits    hits
 	reading sync.Mutex
+	saved   bell // a page was just bookmarked
 	brain   brain
 	// finding keeps two searches for new songs from running at once.
 	finding sync.Mutex
@@ -138,7 +139,7 @@ func (h *Hub) view(i store.Item, ts names, full bool) View {
 	t := ts[i.Topic]
 	i.Title, i.By = tidy(i)
 	v := View{ID: i.ID, Kind: i.Kind, Title: i.Title, By: i.By, Site: i.Site, Topic: i.Topic, Slot: t.Slot, Because: t.Because, Why: i.Why, Path: []string{}, Len: clock(i.Len), Views: i.Views, Likes: i.Likes, YT: i.YT, URL: i.URL,
-		Credit: i.Credit, Lede: i.Lede, Net: i.Net, Who: i.Who, At: i.At, W: i.W, H: i.H, Talk: i.Said}
+		Credit: i.Credit, Lede: noEmojis(i.Lede), Net: i.Net, Who: i.Who, At: i.At, W: i.W, H: i.H, Talk: i.Said}
 	if i.Kind != "radio" && i.Date > 0 {
 		v.Date = time.Unix(i.Date, 0).UTC().Format(time.RFC3339)
 	}

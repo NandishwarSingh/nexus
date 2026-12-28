@@ -80,18 +80,18 @@ function Line({ b, gone, folders, onRemove, onBack, onChange, wrong }: { b: Mark
   const keep = async () => { try { await api("PATCH", `bookmarks/${b.id}`, { Title: title.trim() || b.title, Note: note.trim(), Folder: folder.trim() }); onChange({ ...b, title: title.trim() || b.title, note: note.trim(), folder: folder.trim() }); setEdit(false); } catch (e) { wrong(e); } };
   const facts = [b.site, ago(b.at), b.folder && b.folder.split("/").pop(), b.state === "new" ? "reading the page" : b.words > 60 ? `${Math.max(1, Math.round(b.words / 220))} min read` : ""].filter(Boolean);
   return (
-    <li className="nx-mark">
-      <a href={b.url} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden="true" className="nx-mark__pic">{b.img ? <img src={`/api/bookmarks/${b.id}/picture`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span>{(b.site || b.title).slice(0, 1).toUpperCase()}</span>}</a>
+    <li className="nx-keep">
+      <a href={b.url} target="_blank" rel="noreferrer" tabIndex={-1} aria-hidden="true" className="nx-keep__pic">{b.img ? <img src={`/api/bookmarks/${b.id}/picture`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span>{(b.site || b.title).slice(0, 1).toUpperCase()}</span>}</a>
       <div>
         {edit ? (
-          <form className="nx-mark__edit" onSubmit={(e) => { e.preventDefault(); void keep(); }}>
+          <form className="nx-keep__edit" onSubmit={(e) => { e.preventDefault(); void keep(); }}>
             <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" /><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="A note for later" aria-label="Note" />
             <Input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Folder" aria-label="Folder" list="folders" /><datalist id="folders">{folders.map((f) => <option key={f.name} value={f.name} />)}</datalist>
             <span><Button type="submit" size="sm" variant="primary">Save</Button><Button size="sm" variant="ghost" onClick={() => setEdit(false)}>Cancel</Button></span>
           </form>
         ) : (
           <><h3><a href={b.url} target="_blank" rel="noreferrer">{b.title}</a></h3><p className="nx-meta">{facts.map((f) => <span key={f as string}>{f}</span>)}</p>
-            {b.snip && <p className="nx-hit__lede">{b.snip}</p>}{b.note && <p className="nx-mark__note">{b.note}</p>}</>
+            {b.snip && <p className="nx-hit__lede">{b.snip}</p>}{b.note && <p className="nx-keep__note">{b.note}</p>}</>
         )}
       </div>
       {gone ? <Button size="sm" variant="secondary" onClick={onBack}>Bring back</Button> : !edit && (

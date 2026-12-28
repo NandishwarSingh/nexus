@@ -368,7 +368,7 @@ func privateHost(raw string) bool {
 
 // FetchBookmarks reads the pages of bookmarks that haven't been read yet or failed before.
 func (h *Hub) FetchBookmarks(ctx context.Context, most int) (int, error) {
-	// Saving a page asks for this too, and a page is read by one of them.
+	// Two of these at once would read the same pages twice.
 	h.reading.Lock()
 	defer h.reading.Unlock()
 	if most < 0 {
@@ -821,13 +821,7 @@ func (h *Hub) bookmarkRoutes(on route2) {
 			return err
 		}
 		if fresh {
-			go func() {
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
-				defer cancel()
-				if _, err := h.FetchBookmarks(ctx, 3); err != nil {
-					h.Log.Info("bookmarks", "err", err)
-				}
-			}()
+			h.saved.rings()
 		}
 		return reply(w, map[string]any{"item": item, "new": fresh})
 	}))

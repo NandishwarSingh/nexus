@@ -104,17 +104,26 @@ type brain struct {
 	busy sync.Mutex // guards the two below
 	now  string
 	err  string
-	ring chan struct{}
+	bell bell
 }
 
-// bell rings when there's something to think about.
-func (b *brain) bell() chan struct{} {
-	b.busy.Lock()
-	defer b.busy.Unlock()
-	if b.ring == nil {
-		b.ring = make(chan struct{}, 1)
+// bell rings when there's something to do. Ringing it twice before anyone comes is ringing it once.
+type bell struct {
+	once sync.Once
+	c    chan struct{}
+}
+
+func (b *bell) heard() <-chan struct{} {
+	b.once.Do(func() { b.c = make(chan struct{}, 1) })
+	return b.c
+}
+
+func (b *bell) rings() {
+	b.heard()
+	select {
+	case b.c <- struct{}{}:
+	default:
 	}
-	return b.ring
 }
 
 func (b *brain) say(now, err string) {
@@ -215,7 +224,7 @@ func (h *Hub) RunBrain(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(rest):
-		case <-h.brain.bell():
+		case <-h.brain.bell.heard():
 			// Several likes or goals often come together.
 			select {
 			case <-ctx.Done():
@@ -235,10 +244,7 @@ func (h *Hub) RunBrain(ctx context.Context) {
 
 // Wake has it think soon and not at its next turn.
 func (h *Hub) Wake() {
-	select {
-	case h.brain.bell() <- struct{}{}:
-	default:
-	}
+	h.brain.bell.rings()
 }
 
 // question asks Claude and reads the JSON in its answer. hard takes the better and slower model.
@@ -512,6 +518,9 @@ func (h *Hub) portray(ctx context.Context, votes int, aims []goalLine) (p portra
 			}
 			if !known[s.Topic] {
 				s.Topic = ""
+			}
+			if !slices.ContainsFunc(aims, func(a goalLine) bool { return a.ID == s.Goal }) {
+				s.Goal = 0
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO hunts (at, place, q, topic, why, aim) VALUES (?,?,?,?,?,?)`, now.Unix(), s.Place, s.Q, s.Topic, fetch.Cut(s.Why, 120), s.Goal); err != nil {
 				return err

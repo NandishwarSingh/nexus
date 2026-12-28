@@ -102,6 +102,8 @@ export function ago(date: string, now = Date.now()) {
   if (d < 700) return `${Math.round(d / 30.4)} months ago`;
   return `${Math.round(d / 365)} years ago`;
 }
+/** The same for a card's head, where names need the room. */
+export const since = (date: string) => ago(date).replace(/(\d+) (?:(d|w|y)\w+|(mo)\w+)/, "$1$2$3");
 export const day = (date: string) => new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 export function size(n: number) {

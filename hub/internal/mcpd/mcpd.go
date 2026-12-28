@@ -66,6 +66,7 @@ func Handler(h *hub.Hub, version string) http.Handler {
 	s.sourceTools(m)
 	s.fileTools(m)
 	s.ownTools(m)
+	s.mineTools(m)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 }
 

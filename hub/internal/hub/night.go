@@ -45,6 +45,18 @@ func Online(ctx context.Context) bool {
 func (h *Hub) Run(ctx context.Context) {
 	t := time.NewTicker(3 * time.Minute)
 	defer t.Stop()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.saved.heard():
+				if _, err := h.FetchBookmarks(ctx, 3); err != nil {
+					h.Log.Info("bookmarks", "err", err)
+				}
+			}
+		}
+	}()
 	for {
 		if n, err := h.Graph.Mention(ctx); err != nil {
 			h.Log.Warn("map", "err", err)

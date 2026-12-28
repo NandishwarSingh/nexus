@@ -34,3 +34,18 @@ func TestTitlesAreForReaders(t *testing.T) {
 		t.Errorf("%q %q %q", sameSong(a), sameSong(b), sameSong(c))
 	}
 }
+
+func TestEmojisStayOut(t *testing.T) {
+	for in, want := range map[string]string{
+		"A Boat ✨ The Little One":                 "A Boat The Little One",
+		"\U0001F4D5 Out in paperback":             "Out in paperback",
+		"Sailors \U0001F468\u200D\U0001F680 home": "Sailors home",
+		"क्\u200Dष and the sea":                   "क्\u200Dष and the sea",
+		"⌘K in every app":                         "⌘K in every app",
+		"\U0001F602\U0001F602":                    "\U0001F602\U0001F602",
+	} {
+		if got := noEmojis(in); got != want {
+			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+}

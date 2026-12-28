@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/NandishwarSingh/nexus/hub/internal/rank"
@@ -11,7 +12,12 @@ import (
 // The page that scrolls shows one thing at a time over the whole screen: shorts of the channels
 // that are followed, videos from Reddit, pictures, and short clips of the owner's own.
 
-const clip = 180 // seconds an own video may have to count as a clip
+const (
+	clip     = 180 // seconds an own video may have to count as a clip
+	fewLeft  = 12  // with fewer new things than this, ones from before may come round again
+	upAgain  = 30
+	oldPrice = 0.25 // and they wait behind the new ones
+)
 
 // inReel picks what fills a screen by itself.
 const inReel = `(kind = 'short' OR kind = 'post' AND src <> '' OR kind IN ('picture', 'comic') OR kind = 'post' AND net = 'Reddit' AND img <> '' AND yt = '')`
@@ -22,22 +28,30 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 		return nil, nil, err
 	}
 	now := time.Now()
-	_, skip, off := h.past(ctx, line, now)
+	m, skip, off := h.past(ctx, line, now)
 	marks := h.marksNow(ctx)
 	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR source IS NULL OR kind IN ('picture', 'comic')) AND `+inReel+` AND `+ready+` AND img_state = 'ok' ORDER BY date DESC LIMIT 3000`, now.Add(-120*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
 	}
 	views := map[string]View{}
-	var pool []rank.Thing
+	var pool, before []rank.Thing
 	for _, i := range items {
 		t := ts[i.Topic]
-		if skip[i.ID] || off[i.Topic] || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
+		if off[i.Topic] || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
 			continue
 		}
 		thing, v := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: counts(i, now), Views: i.Views, Likes: i.Likes, Weight: t.Weight}, h.view(i, ts, false)
 		marks.onto(&v, &thing)
-		pool = append(pool, thing)
+		switch {
+		case !skip[i.ID]:
+			pool = append(pool, thing)
+		case m.Votes[i.ID] != "down" && !slices.Contains(line.ids, i.ID):
+			thing.Weight *= oldPrice
+			before = append(before, thing)
+		default:
+			continue
+		}
 		views[i.ID] = v
 	}
 	for _, v := range h.ownClips(ctx) {
@@ -45,6 +59,15 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 			pool = append(pool, rank.Thing{ID: v.ID, Topic: v.Topic, Source: "library", Kind: v.Kind, Slot: rank.Like, Date: now.Add(-24 * time.Hour), Own: true})
 			views[v.ID] = v
 		}
+	}
+	if len(pool) < fewLeft {
+		// What was seen longest ago is the least fresh in mind.
+		last := map[string]int{}
+		for k, id := range m.Seen {
+			last[id] = k + 1
+		}
+		slices.SortStableFunc(before, func(a, b rank.Thing) int { return last[b.ID] - last[a.ID] })
+		pool = append(pool, before[:min(len(before), upAgain-len(pool))]...)
 	}
 	return pool, views, nil
 }

@@ -14,11 +14,25 @@ var (
 	hump   = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
 	round  = regexp.MustCompile(`\s*[\[(][^\])]*[\])]`)
 	edge   = " \t-–|:,·~\"“”"
+	emoji  = regexp.MustCompile(`(?:[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{231A}\x{231B}\x{23E9}-\x{23FA}][\x{FE0F}\x{20E3}\x{200D}\x{E0020}-\x{E007F}]*)+|[\x{FE0F}\x{20E3}]+`)
+	gaps   = regexp.MustCompile(` {2,}`)
 )
+
+// noEmojis gives a title or a name without the emojis in it, unless there is nothing else.
+func noEmojis(s string) string {
+	if !emoji.MatchString(s) {
+		return s
+	}
+	if t := strings.TrimSpace(gaps.ReplaceAllString(emoji.ReplaceAllString(s, " "), " ")); t != "" {
+		return t
+	}
+	return s
+}
 
 // tidy takes out what channels write into a title for the search and not for the reader:
 // "(Official Video)", hashtags, and the channel's own name after a line.
 func tidy(i store.Item) (title, by string) {
+	i.Title, i.By = noEmojis(i.Title), noEmojis(i.By)
 	if i.YT == "" || i.Kept {
 		return i.Title, i.By
 	}

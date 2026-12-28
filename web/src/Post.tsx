@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Len, ListButton, Mark, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, openly } from "./bits";
-import { type Item, ago, byId, kindName, learn, topicOf } from "./data";
+import { type Item, byId, kindName, learn, since, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
 import { play, set, show, useStore, vote } from "./store";
@@ -69,7 +69,7 @@ export function By({ item }: { item: Item }) {
     <div className="nx-by">
       <Face item={item} />
       <p><b>{item.who}</b><span>{item.at}</span></p>
-      <p className="nx-by__net"><b>{item.net}</b><span>{item.date && ago(item.date)}</span></p>
+      <p className="nx-by__net"><b>{item.net}</b><span>{item.date && since(item.date)}</span></p>
     </div>
   );
 }
@@ -80,7 +80,7 @@ function Head({ item, inTopic }: { item: Item; inTopic?: boolean }) {
   const name = item.who ?? (inTopic ? maker : topicOf(item.topic).name);
   const to = item.lib ? `#/work/${item.lib.work}` : `#/t/${item.topic}`;
   const from = item.who ? <><span className="nx-head__at">{item.at} on </span>{item.net}</> : listen ? kindName[item.kind] : inTopic ? null : maker;
-  const when = item.kind === "program" || item.lib ? undefined : item.date && ago(item.date);
+  const when = item.kind === "program" || item.lib ? undefined : item.date && since(item.date);
   return (
     <header className="nx-head">
       <Face item={item} />

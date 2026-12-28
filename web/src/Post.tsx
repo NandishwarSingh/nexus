@@ -106,23 +106,26 @@ function Acts({ item }: { item: Item }) {
 /* --------------------------------------------------------- what's inside -- */
 
 /** A video plays here in the feed. The player itself is laid over the slot. */
-function Watch({ item }: { item: Item }) {
+function Watch({ item, first }: { item: Item; first?: boolean }) {
   const { ref, on } = usePreview();
   const here = useStore((s) => s.now === item.id);
   if (here) return <PlayerSlot id={item.id} feed />;
   return (
     <div className="nx-media" ref={ref}>
-      {item.img && <img src={item.img} alt="" loading="lazy" />}
+      {item.img && <img src={item.img} alt="" {...soon(first)} />}
       {on ? <Preview item={item} /> : <Len item={item} />}
       <button type="button" aria-label={`Play ${item.title}`} onClick={() => play(item.id)} />
     </div>
   );
 }
 
-function Shot({ item }: { item: Item }) {
+/** The first pictures go ahead of the rest: away from home they all share one slow line. */
+const soon = (first?: boolean) => (first ? { fetchPriority: "high" as const } : { loading: "lazy" as const, fetchPriority: "low" as const });
+
+function Shot({ item, first }: { item: Item; first?: boolean }) {
   return (
     <a className="nx-shot" {...link(item)} style={{ aspectRatio: `${item.w ?? 16} / ${item.h ?? 9}` }} tabIndex={-1} aria-hidden="true">
-      <img src={item.img} alt="" loading="lazy" />
+      <img src={item.img} alt="" {...soon(first)} />
       {item.kind === "program" && <span className="nx-len"><I.Play size={13} filled />Runs here</span>}
     </a>
   );
@@ -147,7 +150,7 @@ function Listen({ item }: { item: Item }) {
 }
 
 /** One thing in the feed. The same frame for every kind, so the eye only has to learn it once. */
-export function Post({ item, inTopic, count }: { item: Item; inTopic?: boolean; count?: boolean }) {
+export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: boolean; count?: boolean; first?: boolean }) {
   const ref = useShown(item.id, count);
   const skipped = useStore((s) => s.votes[item.id] === "down");
   if (skipped) {
@@ -169,10 +172,10 @@ export function Post({ item, inTopic, count }: { item: Item; inTopic?: boolean; 
         <div className="nx-post__in">
           {said ? <p className="nx-post__say"><a {...link(item)}>{item.text}</a></p> : <h3><a {...link(item)}>{item.title}</a></h3>}
           {read && (item.lede ?? item.text) && <p className="nx-post__lede">{item.lede ?? item.text}</p>}
-          {read && item.img && <a className="nx-post__thumb" {...link(item)} tabIndex={-1} aria-hidden="true"><img src={item.img} alt="" loading="lazy" /></a>}
+          {read && item.img && <a className="nx-post__thumb" {...link(item)} tabIndex={-1} aria-hidden="true"><img src={item.img} alt="" {...soon(first)} /></a>}
         </div>
       )}
-      {watch ? <Watch item={item} /> : !read && !listen && item.img && <Shot item={item} />}
+      {watch ? <Watch item={item} first={first} /> : !read && !listen && item.img && <Shot item={item} first={first} />}
       <Acts item={item} />
     </article>
   );

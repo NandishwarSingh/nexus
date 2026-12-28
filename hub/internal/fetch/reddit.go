@@ -205,7 +205,7 @@ func readReddit(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item,
 		var r struct{ Data []redditPost }
 		now := time.Now()
 		if err := f.json(ctx, fmt.Sprintf(archive, url.QueryEscape(name), now.Add(-7*24*time.Hour).Unix(), now.Add(-20*time.Hour).Unix()), &r); err != nil {
-			return nil, fmt.Errorf("Reddit needs a key, and the archive that stands in for it doesn't answer: %w", err)
+			return nil, errors.New("Reddit needs a key, and the archive that stands in for it doesn't answer")
 		}
 		posts = r.Data
 	}

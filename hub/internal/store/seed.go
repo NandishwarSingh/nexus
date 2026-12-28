@@ -86,9 +86,12 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 		if t.ID == "" || t.Name == "" {
 			return fmt.Errorf("%s: topic %d has no id or name", path, k+1)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO topics (id, name, about, node, slot, because, img, since, place, weight) VALUES (?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT (id) DO UPDATE SET name = excluded.name, about = excluded.about, node = excluded.node, slot = excluded.slot, because = excluded.because, img = excluded.img, place = excluded.place, weight = excluded.weight`,
-			t.ID, t.Name, t.About, t.Node, cmp.Or(t.Slot, "like"), t.Because, t.Img, now, k, cmp.Or(t.Weight, 1)); err != nil {
+		if t.Private && t.Node != "" {
+			return fmt.Errorf("%s: %s is private, and the map is open to visitors, so it can't have a place there", path, t.ID)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO topics (id, name, about, node, slot, because, img, since, place, weight, private) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name, about = excluded.about, node = excluded.node, slot = excluded.slot, because = excluded.because, img = excluded.img, place = excluded.place, weight = excluded.weight, private = excluded.private`,
+			t.ID, t.Name, t.About, t.Node, cmp.Or(t.Slot, "like"), t.Because, t.Img, now, k, cmp.Or(t.Weight, 1), t.Private); err != nil {
 			return fmt.Errorf("topic %s: %w", t.ID, err)
 		}
 		for _, x := range t.Sources {

@@ -1,0 +1,38 @@
+#!/bin/sh
+# Gives the hub its key for Reddit. Make one at https://www.reddit.com/prefs/apps, of the kind "script".
+# The key is tried first, and kept only if Reddit takes it. The hub starts using it within a minute.
+set -eu
+to=/etc/nexus/reddit.key
+if [ "${1:-}" = off ]; then
+  sudo rm -f "$to"
+  echo "The key is gone from this machine. Remove the app on Reddit too, if you don't want it any more."
+  exit 0
+fi
+hidden() {
+  printf '%s' "$1" >&2
+  old=$(stty -g)
+  trap 'stty "$old"' EXIT INT TERM
+  stty -echo
+  IFS= read -r typed
+  stty "$old"
+  trap - EXIT INT TERM
+  echo >&2
+  printf '%s' "$typed" | tr -d ' \r'
+}
+printf 'The id, the letters under the name of the app: ' >&2
+read -r id
+id=$(printf '%s' "$id" | tr -d ' \r')
+secret=$(hidden 'The secret (it stays hidden): ')
+printf 'Your Reddit name, which Reddit wants to be told: ' >&2
+read -r user
+user=$(printf '%s' "$user" | tr -d ' \r' | sed 's|^/*u/||')
+case "$id$secret$user" in *[!A-Za-z0-9_-]*) echo "There is a letter in there that no Reddit key has. Copy it again."; exit 1 ;; esac
+[ -n "$id" ] && [ -n "$secret" ] && [ -n "$user" ] || { echo "All three are needed."; exit 1; }
+agent="linux:nexus-reader:1.0 (by /u/$user)"
+# Both secrets go to curl through a pipe, so they are never in the list of running programs.
+token=$(printf 'user = "%s:%s"\n' "$id" "$secret" | curl -sS -m 20 -K - -A "$agent" -d grant_type=client_credentials https://www.reddit.com/api/v1/access_token | sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p')
+[ -n "$token" ] || { echo "Reddit didn't take that key. Check the id and the secret, and that the app is of the kind \"script\"."; exit 1; }
+code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -m 20 -K - -A "$agent" -o /dev/null -w '%{http_code}' 'https://oauth.reddit.com/r/linux/top?t=week&limit=1')
+[ "$code" = 200 ] || { echo "Reddit took the key but gave no posts ($code)."; exit 1; }
+printf 'id=%s\nsecret=%s\nuser=%s\n' "$id" "$secret" "$user" | sudo sh -c "umask 077; cat > $to.new && chown root:nexus $to.new && chmod 640 $to.new && mv $to.new $to"
+echo "It works. The first posts come in within a few minutes."

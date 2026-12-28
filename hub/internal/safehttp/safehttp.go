@@ -55,6 +55,11 @@ func Get(ctx context.Context, url string, max int64, header map[string]string) (
 	if err != nil {
 		return nil, nil, err
 	}
+	return Do(req, max, header)
+}
+
+// Do sends a request and reads an answer of at most max bytes.
+func Do(req *http.Request, max int64, header map[string]string) ([]byte, *http.Response, error) {
 	req.Header.Set("User-Agent", Agent)
 	req.Header.Set("Accept-Language", "en-IN,en;q=0.9,hi;q=0.6")
 	for k, v := range header {

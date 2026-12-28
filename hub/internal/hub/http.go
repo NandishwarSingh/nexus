@@ -919,6 +919,9 @@ func (h *Hub) dressed(ctx context.Context, l []graph.Node) []nodeView {
 		}
 		var id, state string
 		err := h.DB.QueryRowContext(ctx, `SELECT i.id, i.img_state FROM items i JOIN mentions m ON m.item = i.id WHERE m.node = ? AND i.fit = 1 AND i.img_state = 'ok' ORDER BY i.kept DESC, i.topic = ? DESC, i.date DESC LIMIT 1`, n.ID, n.Topic).Scan(&id, &state)
+		if err == nil && h.Guest {
+			_, err = h.DB.Item(ctx, id)
+		}
 		if err == nil {
 			v.Item = id
 			if n.Topic != "" {

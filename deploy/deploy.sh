@@ -9,7 +9,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 (cd web && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null)
 (cd hub && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$out/nexus" ./cmd/nexus)
-cp deploy/nexus.service deploy/nexus-claude "$out/"
+cp deploy/nexus.service deploy/nexus-claude deploy/nexus-reddit "$out/"
 COPYFILE_DISABLE=1 tar -C "$out" --no-xattrs -czf - . | ssh "$host" 'rm -rf /tmp/nexus-new && mkdir -m 700 /tmp/nexus-new && tar -C /tmp/nexus-new -xzf -'
 ssh "$host" sudo sh -s <<'EOF'
 set -eu
@@ -22,6 +22,7 @@ install -d -m 750 -g nexus /etc/nexus
 [ -f /opt/nexus/nexus ] && cp -p /opt/nexus/nexus /opt/nexus/nexus.before
 install -m 755 $new/nexus /opt/nexus/nexus.new && mv /opt/nexus/nexus.new /opt/nexus/nexus
 install -m 755 $new/nexus-claude /usr/local/bin/nexus-claude
+install -m 755 $new/nexus-reddit /usr/local/bin/nexus-reddit
 install -m 644 $new/nexus.service /etc/systemd/system/nexus.service
 rm -rf $new
 systemctl daemon-reload

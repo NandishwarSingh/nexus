@@ -21,6 +21,10 @@ func TestWhatComesIn(t *testing.T) {
 	video := func(title string, days float64, views, likes int64) Item {
 		return Item{Kind: "video", YT: "x", Title: title, Date: ago(days), Added: ago(days), Views: views, Likes: likes}
 	}
+	reddit := func(title string, likes int64, days float64) Item {
+		return Item{Kind: "post", Net: "Reddit", Title: title, Likes: likes, Date: ago(days), Added: ago(days)}
+	}
+	sub := Usual{likes: 200, age: 5}
 	for _, c := range []struct {
 		name string
 		i    Item
@@ -43,6 +47,16 @@ func TestWhatComesIn(t *testing.T) {
 		{"nothing to read", Item{Kind: "article", Title: "A new kernel", ReadState: "short", Date: ago(1)}, Source{}, Usual{}, out, "There's almost nothing to read"},
 		{"a real article", Item{Kind: "article", Title: "A new kernel", ReadState: "read", Date: ago(1)}, Source{}, Usual{}, in, ""},
 		{"a post nobody cared for", Item{Kind: "post", Title: "Look at my desk", Likes: 6, Date: ago(5)}, Source{}, Usual{likes: 200, age: 5}, out, "Few people liked it"},
+		{"a question to a community", reddit("Which laptop should I buy? Please help", 90, 5), Source{}, sub, out, "It asks the others for help"},
+		{"a question a crowd liked", reddit("Can I return a boat I already sank?", 900, 5), Source{}, sub, in, ""},
+		{"asking for something else than help", reddit("Please water your plants", 90, 5), Source{}, sub, in, ""},
+		{"a mood", reddit("Rant about the bus", 90, 5), Source{}, sub, out, "It's someone letting off steam"},
+		{"an insult, however many liked it", reddit("To the bastards on my bus", 5000, 5), Source{}, sub, out, "It's nasty about someone"},
+		{"a notice", reddit("Weekly discussion thread", 5000, 5), Source{}, sub, out, "It's a notice for the community"},
+		{"a post hardly anyone liked", reddit("My boat", 12, 5), Source{}, Usual{}, out, "Few people liked it"},
+		{"the same on its first day", reddit("My boat", 12, 0.5), Source{}, Usual{}, wait, "Too new to tell"},
+		{"a post like the rest", reddit("My boat", 90, 5), Source{}, sub, in, ""},
+		{"a question somewhere else", Item{Kind: "article", Title: "Which laptop should I buy?", ReadState: "read", Date: ago(1)}, Source{}, Usual{}, in, ""},
 	} {
 		if got, why := judge(c.i, c.s, c.u, "", false, now); got != c.want || why != c.why {
 			t.Errorf("%s: %d %q, want %d %q", c.name, got, why, c.want, c.why)

@@ -165,13 +165,15 @@ export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: bo
   const watch = item.kind === "video" || item.kind === "film" || item.kind === "episode";
   const listen = item.kind === "song" || isSound(item);
   const said = item.kind === "post" && !!item.text && item.net !== "Reddit" && item.net !== "Lemmy";
+  // A post from a community that is only words has nothing else to show under its title.
+  const words = item.kind === "post" && !said && !item.img;
   return (
     <article className="nx-post" ref={ref} data-kind={item.kind} data-id={item.id}>
       <Head item={item} inTopic={inTopic} />
       {listen ? <Listen item={item} /> : (
         <div className="nx-post__in">
           {said ? <p className="nx-post__say"><a {...link(item)}>{item.text}</a></p> : <h3><a {...link(item)}>{item.title}</a></h3>}
-          {read && (item.lede ?? item.text) && <p className="nx-post__lede">{item.lede ?? item.text}</p>}
+          {(read || words) && (item.lede ?? item.text) && <p className="nx-post__lede">{item.lede ?? item.text}</p>}
           {read && item.img && <a className="nx-post__thumb" {...link(item)} tabIndex={-1} aria-hidden="true"><img src={item.img} alt="" {...soon(first)} /></a>}
         </div>
       )}

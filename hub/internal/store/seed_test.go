@@ -130,3 +130,30 @@ func TestALinkPutAnotherWayReplacesTheOldOne(t *testing.T) {
 		}
 	}
 }
+
+func TestAPrivateTopicStaysOffTheMap(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	d, err := Open(ctx, filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	load := func(topic string) error {
+		p := filepath.Join(dir, "sources.json")
+		if err := os.WriteFile(p, []byte(`{"topics":[{"id":"open","name":"Boats"},`+topic+`],"nodes":[{"ID":"college","Label":"College"}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return d.LoadSeed(ctx, p)
+	}
+	if load(`{"id":"campus","name":"College","private":true,"node":"college"}`) == nil {
+		t.Error("a private topic got a place on a map that visitors can open")
+	}
+	if err := load(`{"id":"campus","name":"College","private":true}`); err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := d.Topics(ctx)
+	theirs, _ := d.Visitor().Topics(ctx)
+	if len(mine) != 2 || !mine[1].Private || len(theirs) != 1 || theirs[0].ID != "open" {
+		t.Errorf("the owner sees %+v, a visitor %+v", mine, theirs)
+	}
+}

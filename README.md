@@ -47,6 +47,10 @@ The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in f
 2. `deploy/deploy.sh HOST` builds here, copies one file over and starts it. If the new version doesn't answer, the old one comes back
 3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
 
+Reddit gives posts only to programs with a key. Make an app of the kind "script" at https://www.reddit.com/prefs/apps, set `NEXUS_REDDIT` as in the example and run `nexus-reddit` on the server. It tries the key, keeps it out of the process list and stores it where only the hub can read it. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
+
+A topic with `"private": true` is only ever shown to you. Visitors don't get its name, its posts or its pictures, and it can't have a place on the map.
+
 To let friends look, set `NEXUS_GUESTS` and `NEXUS_SHARE` as in the example and run `tailscale funnel --bg --https=8443 http://127.0.0.1:8485`. That address works for anyone who has it. The Home lab page has the link and a switch to close it. [docs/security.md](docs/security.md) says what visitors can reach.
 
 ### With an assistant

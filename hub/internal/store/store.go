@@ -26,7 +26,7 @@ type DB struct {
 	*sql.DB
 	// Asks is set while a reader is there to give its opinion. New things wait for it.
 	Asks atomic.Bool
-	// open is what a visitor may read: nothing the owner added, nothing the door turned away.
+	// open is what a visitor may read: nothing the owner added, no private topic, nothing the door turned away.
 	open bool
 }
 
@@ -75,6 +75,8 @@ type Topic struct {
 	Place   int    `json:"place"`
 	// Weight is how much of it the owner asked for. Nothing of a topic with 0 is shown.
 	Weight float64 `json:"weight"`
+	// Private keeps the topic, and everything in it, from visitors.
+	Private bool `json:"private,omitempty"`
 }
 
 type Source struct {
@@ -223,13 +225,16 @@ func (d *DB) Put(ctx context.Context, i Item) (bool, error) {
 	return true, tx.Commit()
 }
 
+// forAll is what an item has to be before a visitor may see it.
+const forAll = `mine = 0 AND topic NOT IN (SELECT id FROM topics WHERE private = 1)`
+
 func (d *DB) Item(ctx context.Context, id string) (Item, error) {
-	return scanItem(d.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ? AND (? = 0 OR fit = 1 AND mine = 0)`, id, d.open))
+	return scanItem(d.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ? AND (? = 0 OR fit = 1 AND `+forAll+`)`, id, d.open))
 }
 
 // Items runs a query that picks items; where starts after "FROM items". What the door turned away is never among them.
 func (d *DB) Items(ctx context.Context, where string, args ...any) ([]Item, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM (SELECT rowid, * FROM items WHERE fit = 1 AND (? = 0 OR mine = 0)) AS items `+where, append([]any{d.open}, args...)...)
+	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM (SELECT rowid, * FROM items WHERE fit = 1 AND (? = 0 OR `+forAll+`)) AS items `+where, append([]any{d.open}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +268,7 @@ func (d *DB) Comments(ctx context.Context, id string) ([]Comment, error) {
 }
 
 func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
-	rows, err := d.QueryContext(ctx, `SELECT id, name, about, node, slot, because, img, since, place, weight FROM topics ORDER BY place, name`)
+	rows, err := d.QueryContext(ctx, `SELECT id, name, about, node, slot, because, img, since, place, weight, private FROM topics WHERE ? = 0 OR private = 0 ORDER BY place, name`, d.open)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +276,7 @@ func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
 	var out []Topic
 	for rows.Next() {
 		var t Topic
-		if err := rows.Scan(&t.ID, &t.Name, &t.About, &t.Node, &t.Slot, &t.Because, &t.Img, &t.Since, &t.Place, &t.Weight); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.About, &t.Node, &t.Slot, &t.Because, &t.Img, &t.Since, &t.Place, &t.Weight, &t.Private); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

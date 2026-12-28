@@ -53,7 +53,21 @@ func TestVisitorsOnlySeeWhatIsOpen(t *testing.T) {
 	put("open1", "A boat race", true)
 	put("advert", "A boat giveaway", true)
 	put("mine1", "A page the owner pasted", false)
-	if _, err := s.hub.DB.Exec(`UPDATE items SET read_state = 'read', img_state = 'none'; UPDATE items SET mine = 1, why = 'You added this yourself.' WHERE id = 'mine1'`); err != nil {
+	// A topic that says something about the owner. One of its posts is about a thing on the open map.
+	if _, err := s.hub.DB.Exec(`INSERT INTO topics (id, name, private) VALUES ('campus', 'Hidden College', 1); INSERT INTO sources (id, kind, url, title, topic) VALUES (2, 'reddit', 'https://reddit.com/r/hiddencollege', 'r/hiddencollege', 'campus')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.hub.DB.Put(ctx, store.Item{ID: "campus1", Topic: "campus", Kind: "post", Net: "Reddit", By: "r/hiddencollege", Title: "A boat on the campus lake", URL: "https://reddit.com/r/hiddencollege/comments/1", Likes: 900, Source: sql.NullInt64{Int64: 2, Valid: true}, Date: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.hub.Pics, "campus1.jpg"), []byte("picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.hub.DB.Exec(`UPDATE items SET read_state = 'read', img_state = 'none'; UPDATE items SET mine = 1, why = 'You added this yourself.' WHERE id = 'mine1';
+		UPDATE items SET img_state = 'ok' WHERE id = 'campus1'; INSERT INTO nodes (id, label, topic) VALUES ('boat', 'Boat', 'boats'); INSERT INTO mentions (item, node) VALUES ('campus1', 'boat')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.hub.Graph.Reload(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.hub.DB.Judge(ctx, 0); err != nil {
@@ -62,15 +76,19 @@ func TestVisitorsOnlySeeWhatIsOpen(t *testing.T) {
 	s.want(200, s.ask("PUT", "/api/marks/open1/up", nil))
 	s.want(200, s.ask("POST", "/api/items/open1/notes", map[string]string{"Text": "my own words"}))
 
+	if b := s.want(200, s.ask("GET", "/api/boot", nil)); !strings.Contains(b, "Hidden College") || !strings.Contains(b, "A boat on the campus lake") {
+		t.Fatal("the owner doesn't see the private topic")
+	}
+
 	let := true
 	h := s.hub.Visitors().GuestHandler(host, fstest.MapFS{"index.html": {Data: []byte("<!doctype html><html lang=\"en\">app")}}, func() bool { return let })
 
-	for _, p := range []string{"/api/boot", "/api/feed", "/api/items?topic=boats", "/api/items/open1", "/api/search?q=boat", "/api/map"} {
+	for _, p := range []string{"/api/boot", "/api/feed", "/api/items?topic=boats", "/api/items/open1", "/api/search?q=boat", "/api/search?q=campus", "/api/items?topic=campus", "/api/items?group=posts", "/api/map", "/api/map/boat"} {
 		w := s.visit(h, "GET", p)
 		if w.Code != 200 {
 			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
 		}
-		for _, bad := range []string{"my own words", "pasted", "giveaway", "you added", `"votes":{"open1"`, `"password":true`, `"open":true`, "on your list", "you like"} {
+		for _, bad := range []string{"my own words", "pasted", "giveaway", "you added", `"votes":{"open1"`, `"password":true`, `"open":true`, "on your list", "you like", "campus", "college"} {
 			if strings.Contains(strings.ToLower(w.Body.String()), strings.ToLower(bad)) {
 				t.Errorf("%s shows a visitor %q", p, bad)
 			}
@@ -83,7 +101,7 @@ func TestVisitorsOnlySeeWhatIsOpen(t *testing.T) {
 	if err := json.Unmarshal(s.visit(h, "GET", "/api/boot").Body.Bytes(), &b); err != nil || !b.Guest || len(b.Feed.Items) != 1 {
 		t.Fatalf("a visitor's feed: %+v %v", b, err)
 	}
-	for _, p := range []string{"/api/items/mine1", "/api/items/advert", "/img/mine1.jpg", "/img/advert.jpg", "/api/status", "/api/door", "/api/library", "/api/talk", "/api/lists/history", "/api/vault", "/api/uploads", "/media/x", "/file/x", "/art/x", "/radio/x"} {
+	for _, p := range []string{"/api/items/mine1", "/api/items/campus1", "/img/campus1.jpg", "/api/items/advert", "/img/mine1.jpg", "/img/advert.jpg", "/api/status", "/api/door", "/api/library", "/api/talk", "/api/lists/history", "/api/vault", "/api/uploads", "/media/x", "/file/x", "/art/x", "/radio/x"} {
 		if w := s.visit(h, "GET", p); w.Code != 404 && !strings.Contains(w.Body.String(), "<html data-guest lang=\"en\">app") {
 			t.Errorf("a visitor got %d from %s: %s", w.Code, p, w.Body)
 		}

@@ -32,6 +32,19 @@ var rubbish = []struct {
 	{regexp.MustCompile(`(?i)(#\w+[^#]*){3,}`), "It's mostly hashtags"},
 }
 
+// What fills a community and is only of use to whoever wrote it. The first few are let through when far
+// more people liked the post than is usual there: a question a thousand people like is a joke, or a good one.
+var chatter = []struct {
+	is   *regexp.Regexp
+	why  string
+	hard bool
+}{
+	{regexp.MustCompile(`(?i)(^\W*(?:help|urgent|(?:please|pls|plz) (?:help|suggest|tell|advi[sc]e|recommend|guide|someone|anyone)|need(?:ed)? (?:a|an|some|help|advice|suggestions?|urgent\w*)|looking for|suggest|recommend (?:me|a|some)|(?:where|how|what|which|when|who) (?:do|can|should|would|could) (?:i|we)|(?:should|can|could|may|do|did|will) i|can (?:some|any)(?:one|body)|(?:does|is|has|have|did) any(?:one|body)|any(?:one|body) (?:here|know|has|have|got|up|else|from|using|tried|interested)|(?:is|are) (?:it|this|there|they) (?:worth|possible|normal|safe|a way|any way))\b|\b(?:please help|help me|need (?:help|advice|suggestions?|guidance|recommendations?)|any (?:suggestions?|advice|recommendations?|tips)|suggest me|dm me|what do you (?:guys |all )?think|eli5)\b)`), "It asks the others for help", false},
+	{regexp.MustCompile(`(?i)\b(?:rant|venting|upvot(?:e|es|ed)|downvot(?:e|es|ed)|karma|unpopular opinion|hot take|am i the only|does any(?:one|body) else|i'?m (?:so )?(?:done|tired|lonely|depressed)|roast (?:me|my)|rate my)\b`), "It's someone letting off steam", false},
+	{regexp.MustCompile(`(?i)\b(?:mother ?fuck\w*|(?:son of a? ?)?bitch\w*|bastards?|assholes?|sluts?|whores?|retard\w*|chutiy\w*|madarch\w*|b(?:eh|h)ench\w*|bhosd\w*|death threat|threat call)\b`), "It's nasty about someone", true},
+	{regexp.MustCompile(`(?i)\b(?:(?:daily|weekly|monthly) (?:\w+ )?(?:discussion|thread|questions?|chat)|mega ?thread|mod(?:erator)? (?:post|applications?)|sub(?:reddit)? (?:rules|update)|survey|questionnaire|google form|wts|wtb|for sale|join (?:our|my|the) (?:discord|server|group|whatsapp|telegram))\b`), "It's a notice for the community", true},
+}
+
 // known is how many things a source needs before they can be compared with each other.
 const known = 5
 
@@ -93,6 +106,14 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 			return out, r.why
 		}
 	}
+	if i.Net == "Reddit" {
+		loved := u.likes > 0 && float64(i.Likes) >= 2*u.likes
+		for _, r := range chatter {
+			if (r.hard || !loved) && r.is.MatchString(i.Title) {
+				return out, r.why
+			}
+		}
+	}
 	days := now.Sub(time.Unix(i.Date, 0)).Hours() / 24
 	late := func(why string) (int, string) {
 		if days < 3 {
@@ -109,7 +130,7 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 		if l < enoughLikes || v < 2*u.expected(u.views, days) && l/v < 0.45*u.rate {
 			return late("The people who watched it didn't like it much")
 		}
-	} else if i.Likes > 0 && float64(i.Likes) < poor*u.expected(u.likes, days) {
+	} else if i.Net == "Reddit" && i.Likes < enoughLikes || i.Likes > 0 && float64(i.Likes) < poor*u.expected(u.likes, days) {
 		return late("Few people liked it")
 	}
 	if i.Kind == "article" && i.ReadState == "short" && i.Likes == 0 {
@@ -148,7 +169,7 @@ func (d *DB) Judge(ctx context.Context, source int64) error {
 		refused, opinion string
 		let, mine        bool
 	}
-	rows, err := d.QueryContext(ctx, `SELECT id, source, topic, kind, title, date, added, views, likes, yt, kept, read_state, fit, refused, opinion, let, mine FROM items WHERE ? = 0 OR source = ?`, source, source)
+	rows, err := d.QueryContext(ctx, `SELECT id, source, topic, kind, title, date, added, views, likes, yt, net, kept, read_state, fit, refused, opinion, let, mine FROM items WHERE ? = 0 OR source = ?`, source, source)
 	if err != nil {
 		return err
 	}
@@ -156,7 +177,7 @@ func (d *DB) Judge(ctx context.Context, source int64) error {
 	by := map[int64][]entry{}
 	for rows.Next() {
 		var e entry
-		if err := rows.Scan(&e.ID, &e.Source, &e.Topic, &e.Kind, &e.Title, &e.Date, &e.Added, &e.Views, &e.Likes, &e.YT, &e.Kept, &e.ReadState, &e.fit, &e.refused, &e.opinion, &e.let, &e.mine); err != nil {
+		if err := rows.Scan(&e.ID, &e.Source, &e.Topic, &e.Kind, &e.Title, &e.Date, &e.Added, &e.Views, &e.Likes, &e.YT, &e.Net, &e.Kept, &e.ReadState, &e.fit, &e.refused, &e.opinion, &e.let, &e.mine); err != nil {
 			return err
 		}
 		by[e.Source.Int64] = append(by[e.Source.Int64], e)

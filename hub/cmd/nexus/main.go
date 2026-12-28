@@ -153,6 +153,7 @@ func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
 //	NEXUS_SHARE   the public address that leads there, such as https://home.tail1234.ts.net:8443
 //	NEXUS_BOARD   the serial port of the board that holds the key
 //	NEXUS_APIFY   the file with the key for Apify, which reads Reddit
+//	NEXUS_COPIES  how many GB of videos and episodes it may keep a copy of, 100. 0 keeps none
 //	NEXUS_CLAUDE  path of the claude program, for free questions
 //	NEXUS_SIGNIN  the command that signs it in, shown in the app
 func serve(ctx context.Context) error {
@@ -201,6 +202,9 @@ func serve(ctx context.Context) error {
 	}
 	f := &fetch.Fetcher{DB: db, Log: log, Online: hub.Online, Apify: os.Getenv("NEXUS_APIFY")}
 	h := &hub.Hub{DB: db, Vault: v, Lib: lib, Graph: g, Fetch: f, Log: log, Pics: filepath.Join(data, "pics"), Backup: filepath.Join(data, "backup"), SignIn: os.Getenv("NEXUS_SIGNIN")}
+	if gb, _ := strconv.Atoi(env("NEXUS_COPIES", "100")); gb > 0 {
+		h.Copies, h.CopiesMost = filepath.Join(data, "copies"), int64(gb)*1e9
+	}
 	if bin := os.Getenv("NEXUS_CLAUDE"); bin != "" {
 		limit, _ := strconv.Atoi(env("NEXUS_CLAUDE_CAP", "60"))
 		h.Asker = &hub.Claude{Bin: bin, Home: filepath.Join(data, "claude"), MCP: "http://" + listen + "/mcp", Token: door.Token, Cap: limit}
@@ -213,6 +217,7 @@ func serve(ctx context.Context) error {
 	go (&fetch.Pages{Fetcher: f, Dir: h.Pics, SeedDir: filepath.Join(filepath.Dir(seed), "pictures")}).Run(ctx)
 	go lib.Run(ctx)
 	go h.Run(ctx)
+	go h.RunCopies(ctx)
 	s := &http.Server{Addr: listen, Handler: h.Handler(door, app.Files(), mcpd.Handler(h, version)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go func() {
 		<-ctx.Done()

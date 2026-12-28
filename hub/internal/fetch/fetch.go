@@ -37,7 +37,7 @@ type reader func(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item
 var readers = map[string]reader{
 	"feed": readFeed, "youtube": readFeed, "podcast": readFeed, "releases": readFeed,
 	"bluesky": readBluesky, "mastodon": readMastodon, "lemmy": readLemmy, "hackernews": readHackerNews, "telegram": readTelegram,
-	"commons": readCommons, "apod": readApod, "xkcd": readXkcd, "arxiv": readFeed, "reddit": readReddit, "radio": readRadio,
+	"commons": readCommons, "apod": readApod, "xkcd": readXkcd, "arxiv": readFeed, "reddit": readReddit, "radio": readRadio, "github": readGitHub,
 }
 
 // Run checks once a minute which sources are due, until ctx ends.
@@ -138,6 +138,9 @@ func (f *Fetcher) one(ctx context.Context, s store.Source) {
 			continue
 		}
 		i.Title = dated.ReplaceAllString(i.Title, "")
+		if i.Why == "" && s.Because != "" {
+			i.Why = "You like " + s.Because + ", and " + s.Title + " is close to that."
+		}
 		isNew, err := f.DB.Put(ctx, i)
 		if err != nil {
 			f.Log.Warn("couldn't store an item", "source", s.Title, "err", err)

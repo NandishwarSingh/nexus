@@ -153,6 +153,10 @@ func feedItems(feed *gofeed.Feed, s *store.Source) []store.Item {
 	most := 25
 	if s.Kind == "podcast" || s.Kind == "releases" {
 		most = 4
+		if s.Must != "" || s.Never != "" {
+			// Only some of these will do, so it takes more of them to choose from.
+			most = 15
+		}
 	}
 	for _, i := range feed.Items {
 		if len(out) == most {
@@ -251,14 +255,19 @@ func parseYouTube(b []byte, s *store.Source) ([]store.Item, error) {
 	}
 	var out []store.Item
 	for _, e := range y.Entries {
-		// Shorts have their own address. They are vertical and don't fit the player here.
-		if strings.Contains(e.Link.Href, "/shorts/") || e.ID == "" {
+		// Shorts have their own address. They are vertical, so they only go to the page that scrolls,
+		// and a song's short is only a piece of the song.
+		short := strings.Contains(e.Link.Href, "/shorts/")
+		if e.ID == "" || short && s.Img == "song" {
 			continue
 		}
 		it := store.Item{Kind: "video", Title: e.Title, By: strings.TrimSuffix(e.Author, " - Topic"), Site: "YouTube", URL: "https://youtube.com/watch?v=" + e.ID, YT: e.ID, Date: e.Published.Unix(),
 			Img: "https://i.ytimg.com/vi/" + e.ID + "/hq720.jpg", W: 1280, H: 720, Views: e.Group.Community.Stats.Views, Likes: e.Group.Community.Rating.Count, Lede: Cut(Plain(e.Group.Description), 340), Body: Cut(Plain(e.Group.Description), 2500)}
 		if s.Img == "song" {
 			it.Kind = "song"
+		}
+		if short {
+			it.Kind, it.URL, it.Img, it.W, it.H = "short", "https://youtube.com/shorts/"+e.ID, "https://i.ytimg.com/vi/"+e.ID+"/oardefault.jpg", 1080, 1920
 		}
 		out = append(out, it)
 	}

@@ -145,6 +145,10 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.libraryRoutes(on)
 	h.pictureRoutes(on)
 	h.fileRoutes(on)
+	h.copyRoutes(on)
+	h.changeRoutes(on)
+	h.bundleRoutes(on)
+	h.reelRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
 	}
@@ -1025,11 +1029,11 @@ func (h *Hub) vaultRoutes(on route2) {
 		if err != nil && !errors.Is(err, vault.ErrLocked) {
 			return err
 		}
-		return reply(w, map[string]any{"locked": err != nil, "reads": out, "open": h.Pref("mcp") != "off", "signin": h.SignIn})
+		return reply(w, map[string]any{"locked": err != nil, "reads": out, "open": h.Pref("mcp") != "off", "own": h.Pref("mcp-own") != "off", "change": h.Pref("mcp-change") != "off", "signin": h.SignIn})
 	})
 	on("PUT /api/prefs/{key}", func(w http.ResponseWriter, r *http.Request) error {
 		k := r.PathValue("key")
-		if !slices.Contains([]string{"mcp"}, k) {
+		if !slices.Contains([]string{"mcp", "mcp-own", "mcp-change"}, k) {
 			return os.ErrNotExist
 		}
 		var b struct{ Value string }

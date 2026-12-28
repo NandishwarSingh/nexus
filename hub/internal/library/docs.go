@@ -536,3 +536,115 @@ func (l *Library) EmptyDocs(now time.Time) error {
 	}
 	return nil
 }
+
+// AddText keeps a piece of writing as a file. It gives the file's id, and whether the same text was there already.
+func (l *Library) AddText(ctx context.Context, title, text string) (id string, had bool, err error) {
+	if !l.Vault.State().Open {
+		return "", false, errLocked(l)
+	}
+	f, err := os.CreateTemp(l.Tmp, "note-")
+	if err != nil {
+		return "", false, err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(text); err == nil {
+		err = f.Close()
+	}
+	if err != nil {
+		return "", false, err
+	}
+	sha, size, err := hashFile(f.Name())
+	if err != nil {
+		return "", false, err
+	}
+	find := func() error {
+		return l.Vault.With(func(db *sql.DB) error {
+			return db.QueryRow(`SELECT id FROM docs WHERE sha = ? AND parent = '' AND gone = 0`, sha).Scan(&id)
+		})
+	}
+	if find() == nil {
+		return id, true, nil
+	}
+	name := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '-'
+		}
+		return r
+	}, title) + ".md"
+	if err := l.addDocFile(ctx, f.Name(), Doc{Kind: "document", Title: title, File: Entry{Path: name, Size: size}, Size: size}, nil); err != nil {
+		return "", false, err
+	}
+	return id, false, find()
+}
+
+// Asked narrows a search through chats and documents down. Empty fields ask nothing.
+type Asked struct {
+	Text, Doc, Who string
+	Since, Until   int64
+	// Open leaves out what the owner closed to assistants.
+	Open  bool
+	At, N int
+}
+
+// Messages finds pages and messages by words, by who wrote them and by day. Times are the phone's own clock.
+func (l *Library) Messages(a Asked) (out []Hit, total int, err error) {
+	out = []Hit{}
+	where, args := []string{`d.gone = 0`}, []any{}
+	add := func(s string, v ...any) { where, args = append(where, s), append(args, v...) }
+	if a.Open {
+		add(`d.closed = 0`)
+	}
+	if a.Doc != "" {
+		add(`d.id = ?`, a.Doc)
+	}
+	if a.Who != "" {
+		// The other side of a chat is often only named in its title.
+		add(`(s.who = ? COLLATE NOCASE OR s.who LIKE ? OR s.who <> '' AND d.title LIKE ?)`, a.Who, "%"+a.Who+"%", "%"+a.Who+"%")
+	}
+	if a.Since > 0 {
+		add(`s.at >= ?`, a.Since)
+	}
+	if a.Until > 0 {
+		add(`s.at > 0 AND s.at < ?`, a.Until)
+	}
+	try := func(match string) error {
+		from, snip, order, w, v := `sections s JOIN docs d ON d.id = s.doc`, `substr(s.text, 1, 400)`, `s.at DESC, s.n DESC`, where, args
+		if match != "" {
+			from = `sections_fts f JOIN sections s ON s.id = f.rowid JOIN docs d ON d.id = s.doc`
+			snip, order = `snippet(sections_fts, 1, char(1), char(2), '...', 40)`, `bm25(sections_fts, 0.5, 1)`
+			w, v = append([]string{`sections_fts MATCH ?`}, where...), append([]any{match}, args...)
+		}
+		cond := ` FROM ` + from + ` WHERE ` + strings.Join(w, " AND ")
+		return l.Vault.With(func(db *sql.DB) error {
+			if err := db.QueryRow(`SELECT count(*)`+cond, v...).Scan(&total); err != nil {
+				return err
+			}
+			rows, err := db.Query(`SELECT d.id, d.title, d.kind, s.n, s.label, `+snip+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(slices.Clone(v), min(max(a.N, 1), 100), max(a.At, 0))...)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var h Hit
+				if err := rows.Scan(&h.Doc, &h.Title, &h.Kind, &h.N, &h.Label, &h.Snip); err != nil {
+					return err
+				}
+				out = append(out, h)
+			}
+			return rows.Err()
+		})
+	}
+	if strings.TrimSpace(a.Text) == "" {
+		return out, total, try("")
+	}
+	for _, loose := range []bool{false, true} {
+		m := store.Match(a.Text, loose)
+		if m == "" {
+			break
+		}
+		if err := try(m); err != nil || total > 0 {
+			return out, total, err
+		}
+	}
+	return out, 0, nil
+}

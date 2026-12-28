@@ -111,6 +111,10 @@ type Source struct {
 	FoundBy       string
 	TrialUntil    int64
 	Off           bool
+	Paused        bool
+	Since         int64
+	// Because is what the owner likes that led to this source.
+	Because string
 	// Must and Never are patterns every title from here is held against, see Fits.
 	Must, Never string
 }
@@ -152,6 +156,8 @@ type Item struct {
 	Comments  []Comment
 	Said      int // how many comments are stored
 	ReadState string
+	// Copy is the name of the hub's own copy of Src, when it has one.
+	Copy string
 	// Why says in a sentence why it's here, and Path is the way to it on the map, as node ids with commas.
 	Why, Path string
 }
@@ -191,11 +197,11 @@ func ID(parts ...string) string {
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(h[:8]))
 }
 
-const itemCols = `items.id, items.source, items.topic, items.kind, items.title, items.by, items.site, items.url, items.date, items.added, items.lede, items.body, items.img, items.w, items.h, items.img_state, items.yt, items.src, items.len, items.views, items.likes, items.net, items.who, items.at, items.av, items.credit, items.words, items.kept, items.read_state, items.why, items.path, (SELECT count(*) FROM comments WHERE item = items.id)`
+const itemCols = `items.id, items.source, items.topic, items.kind, items.title, items.by, items.site, items.url, items.date, items.added, items.lede, items.body, items.img, items.w, items.h, items.img_state, items.yt, items.src, items.len, items.views, items.likes, items.net, items.who, items.at, items.av, items.credit, items.words, items.kept, items.read_state, items.why, items.path, items.copy, (SELECT count(*) FROM comments WHERE item = items.id)`
 
 func scanItem(r interface{ Scan(...any) error }) (Item, error) {
 	var i Item
-	err := r.Scan(&i.ID, &i.Source, &i.Topic, &i.Kind, &i.Title, &i.By, &i.Site, &i.URL, &i.Date, &i.Added, &i.Lede, &i.Body, &i.Img, &i.W, &i.H, &i.ImgState, &i.YT, &i.Src, &i.Len, &i.Views, &i.Likes, &i.Net, &i.Who, &i.At, &i.Av, &i.Credit, &i.Words, &i.Kept, &i.ReadState, &i.Why, &i.Path, &i.Said)
+	err := r.Scan(&i.ID, &i.Source, &i.Topic, &i.Kind, &i.Title, &i.By, &i.Site, &i.URL, &i.Date, &i.Added, &i.Lede, &i.Body, &i.Img, &i.W, &i.H, &i.ImgState, &i.YT, &i.Src, &i.Len, &i.Views, &i.Likes, &i.Net, &i.Who, &i.At, &i.Av, &i.Credit, &i.Words, &i.Kept, &i.ReadState, &i.Why, &i.Path, &i.Copy, &i.Said)
 	return i, err
 }
 
@@ -299,7 +305,7 @@ func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
 	return out, rows.Err()
 }
 
-const sourceCols = `id, kind, url, title, topic, img, every, next_at, last_ok, fails, error, etag, modified, allow_download, found_by, trial_until, off, must, never`
+const sourceCols = `id, kind, url, title, topic, img, every, next_at, last_ok, fails, error, etag, modified, allow_download, found_by, trial_until, off, paused, must, never, since, because`
 
 func (d *DB) Sources(ctx context.Context, where string, args ...any) ([]Source, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+sourceCols+` FROM sources `+where, args...)
@@ -310,7 +316,7 @@ func (d *DB) Sources(ctx context.Context, where string, args ...any) ([]Source, 
 	var out []Source
 	for rows.Next() {
 		var s Source
-		if err := rows.Scan(&s.ID, &s.Kind, &s.URL, &s.Title, &s.Topic, &s.Img, &s.Every, &s.NextAt, &s.LastOK, &s.Fails, &s.Error, &s.ETag, &s.Modified, &s.AllowDownload, &s.FoundBy, &s.TrialUntil, &s.Off, &s.Must, &s.Never); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.URL, &s.Title, &s.Topic, &s.Img, &s.Every, &s.NextAt, &s.LastOK, &s.Fails, &s.Error, &s.ETag, &s.Modified, &s.AllowDownload, &s.FoundBy, &s.TrialUntil, &s.Off, &s.Paused, &s.Must, &s.Never, &s.Since, &s.Because); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

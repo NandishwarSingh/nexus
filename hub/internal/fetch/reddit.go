@@ -15,7 +15,7 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
-// Reddit turns programs away. With an Apify key its posts come through a reader there, once a day and with
+// Reddit turns programs away. With an Apify key its posts come through a reader there, a few times a day and with
 // what people said. Without one they come from a public archive, on the days it is up.
 var archive = "https://arctic-shift.photon-reddit.com/api/posts/search?limit=100&sort=desc&subreddit=%s&after=%d&before=%d"
 
@@ -23,7 +23,8 @@ const (
 	redditReader = "dami_studio/reddit-scraper"
 	redditMost   = 0.02 // dollars for one community at a time. It takes half of that
 	redditPosts  = 15
-	redditSaid   = 4
+	redditSaid   = 3
+	redditFresh  = 24 * time.Hour // only what was posted since then
 )
 
 type redditRow struct {
@@ -40,7 +41,7 @@ var askers = regexp.MustCompile(`(?i)\b(help|questions?|doubts?|advice|support|a
 
 var tube = regexp.MustCompile(`^https://(?:(?:www|m)\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})`)
 
-// readReddit reads the best posts of a community from the last week. The source's address is https://reddit.com/r/name.
+// readReddit reads the best posts of a community from the last day. The source's address is https://reddit.com/r/name.
 func readReddit(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item, error) {
 	name := s.URL[strings.LastIndex(s.URL, "/")+1:]
 	if s.Title == "" {
@@ -51,7 +52,7 @@ func readReddit(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item,
 	}
 	var rows []redditRow
 	if err := f.apify(ctx, redditReader, map[string]any{
-		"startUrls": []string{"https://www.reddit.com/r/" + name}, "sort": "top", "time": "week", "maxPostsPerSource": redditPosts, "excludePinned": true, "includeNsfw": false,
+		"startUrls": []string{"https://www.reddit.com/r/" + name}, "sort": "top", "time": "day", "maxPostsPerSource": redditPosts, "excludePinned": true, "includeNsfw": false,
 		"includeComments": true, "maxCommentsPerPost": redditSaid, "maxCommentDepth": 0, "commentSort": "top", "maxItems": redditPosts * (redditSaid + 1),
 	}, redditMost, &rows); err != nil {
 		return nil, err
@@ -69,7 +70,7 @@ func readReddit(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item,
 			continue
 		}
 		posts++
-		if r.IsNSFW || r.IsSpoiler || r.IsPinned || r.Author == "" || r.Body == "[removed]" || r.Body == "[deleted]" || askers.MatchString(r.Flair) {
+		if time.Since(r.CreatedAt) > redditFresh || r.IsNSFW || r.IsSpoiler || r.IsPinned || r.Author == "" || r.Body == "[removed]" || r.Body == "[deleted]" || askers.MatchString(r.Flair) {
 			continue
 		}
 		it := redditItem(name, r.ID, r.Title, r.Author, r.Body, r.Score, r.CreatedAt)
@@ -114,7 +115,7 @@ func readArchive(ctx context.Context, f *Fetcher, name string) ([]store.Item, er
 		}
 	}
 	now := time.Now()
-	if err := f.json(ctx, fmt.Sprintf(archive, url.QueryEscape(name), now.Add(-7*24*time.Hour).Unix(), now.Add(-20*time.Hour).Unix()), &r); err != nil {
+	if err := f.json(ctx, fmt.Sprintf(archive, url.QueryEscape(name), now.Add(-redditFresh).Unix(), now.Add(-6*time.Hour).Unix()), &r); err != nil {
 		return nil, errors.New("Reddit needs an Apify key, and the archive that stands in for it doesn't answer")
 	}
 	var out []store.Item

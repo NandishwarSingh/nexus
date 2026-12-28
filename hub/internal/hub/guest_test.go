@@ -207,7 +207,7 @@ func TestTheReaderHearsAboutPicturesItCantSee(t *testing.T) {
 	}
 	put := func(k int) {
 		t.Helper()
-		if _, err := s.hub.DB.Put(ctx, store.Item{ID: fmt.Sprintf("p%d", k), Topic: "boats", Kind: "post", Net: "Reddit", Title: fmt.Sprintf("Real %d", k), Img: "https://i.example/a.jpg", URL: fmt.Sprintf("https://reddit.com/r/boats/comments/%d", k), Likes: 900, Date: time.Now().Add(-100 * time.Hour).Unix(), Source: sql.NullInt64{Int64: 1, Valid: true}, Comments: []store.Comment{{Who: "gil", Text: "The captain's face"}}}); err != nil {
+		if _, err := s.hub.DB.Put(ctx, store.Item{ID: fmt.Sprintf("p%d", k), Topic: "boats", Kind: "post", Net: "Reddit", Title: fmt.Sprintf("Real %d", k), Img: "https://i.example/a.jpg", URL: fmt.Sprintf("https://reddit.com/r/boats/comments/%d", k), Likes: 900, Date: time.Now().Add(-30 * time.Hour).Unix(), Source: sql.NullInt64{Int64: 1, Valid: true}, Comments: []store.Comment{{Who: "gil", Text: "The captain's face"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

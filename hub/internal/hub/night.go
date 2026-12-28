@@ -91,6 +91,7 @@ func (h *Hub) Night(ctx context.Context) {
 	step("a new topic", h.tryNew)
 	step("weak sources", h.weak)
 	step("old items", h.prune)
+	step("copies", h.tidyCopies)
 	step("bins", func(ctx context.Context) error {
 		err := h.Lib.EmptyDocs(time.Now())
 		if !h.Vault.State().Open {
@@ -172,7 +173,7 @@ func (h *Hub) start(ctx context.Context, label, node, because string) (string, i
 		return "", 0, err
 	}
 	for _, s := range src {
-		r, err := h.DB.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, every, found_by, trial_until, must) VALUES (?, ?, ?, ?, ?, 'nexus', ?, ?) ON CONFLICT DO NOTHING`, s.Kind, s.URL, s.Title, id, cmp.Or(store.Every[s.Kind], 14400), now.Add(14*24*time.Hour).Unix(), s.Must)
+		r, err := h.DB.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, every, found_by, trial_until, must, since) VALUES (?, ?, ?, ?, ?, 'nexus', ?, ?, unixepoch()) ON CONFLICT DO NOTHING`, s.Kind, s.URL, s.Title, id, cmp.Or(store.Every[s.Kind], 14400), now.Add(14*24*time.Hour).Unix(), s.Must)
 		if err != nil {
 			return "", 0, err
 		}
@@ -339,7 +340,7 @@ func (h *Hub) lookFor(ctx context.Context) error {
 
 // weak rests sources that never worked, or that nobody opened anything from while on trial.
 func (h *Hub) weak(ctx context.Context) error {
-	r, err := h.DB.ExecContext(ctx, `UPDATE sources SET off = 1 WHERE off = 0 AND found_by = 'nexus' AND last_ok = 0 AND fails >= 6`)
+	r, err := h.DB.ExecContext(ctx, `UPDATE sources SET off = 1 WHERE off = 0 AND found_by IN ('nexus', 'assistant') AND last_ok = 0 AND fails >= 6`)
 	if err != nil {
 		return err
 	}
@@ -351,22 +352,7 @@ func (h *Hub) weak(ctx context.Context) error {
 
 // prune clears old public items so the disk doesn't fill. Anything liked, saved, opened or written on stays.
 func (h *Hub) prune(ctx context.Context) error {
-	keep := map[string]bool{}
-	err := h.Vault.With(func(db *sql.DB) error {
-		rows, err := db.QueryContext(ctx, `SELECT item FROM marks UNION SELECT item FROM notes`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			keep[id] = true
-		}
-		return rows.Err()
-	})
+	keep, err := h.dear(ctx, true)
 	if err != nil {
 		return nil // locked: what the owner kept isn't known, so nothing goes
 	}

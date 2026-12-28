@@ -36,6 +36,9 @@ type Hub struct {
 	Log   *slog.Logger
 	// Pics is where the copies of pictures lie, Backup where the nightly copies go.
 	Pics, Backup string
+	// Copies is where the hub's own copies of videos and episodes lie, and CopiesMost how many bytes they may take.
+	Copies     string
+	CopiesMost int64
 	// Asker answers in words when the owner has signed in to Claude on this machine. It may be nil.
 	// SignIn is the command that signs Claude in on this machine, shown in the app.
 	SignIn string
@@ -55,6 +58,8 @@ type Hub struct {
 type line struct {
 	ids  []string
 	seed uint64
+	// reel is the page that scrolls one thing at a time, with its own things in it.
+	reel bool
 }
 
 // View is an item the way the app reads it.
@@ -91,6 +96,8 @@ type View struct {
 	H       int      `json:"h,omitempty"`
 	Talk    int      `json:"talk,omitempty"`
 	Lib     *LibRef  `json:"lib,omitempty"`
+	// Bundle says that this one stands for several of the same maker.
+	Bundle *Bundle `json:"bundle,omitempty"`
 }
 
 type LibRef struct {
@@ -147,6 +154,9 @@ func (h *Hub) view(i store.Item, ts names, full bool) View {
 	if v.Src = i.Src; strings.HasPrefix(i.Src, "http://") {
 		// The app is served over a safe connection, so an old station is passed on by the hub.
 		v.Src = "/radio/" + i.ID
+	}
+	if i.Copy != "" && !h.Guest {
+		v.Src = "/copy/" + i.ID
 	}
 	if i.Kind == "post" && !full {
 		v.Text = fetch.Cut(i.Body, 420)
@@ -326,8 +336,12 @@ func (h *Hub) pool(ctx context.Context, l *line) ([]rank.Thing, map[string]View,
 		pool  []rank.Thing
 		views map[string]View
 	}
-	b, err := kept(h, "pool", func() (both, error) {
-		p, v, err := h.choose(ctx, &line{})
+	what := "pool"
+	if l.reel {
+		what = "reel"
+	}
+	b, err := kept(h, what, func() (both, error) {
+		p, v, err := h.choose(ctx, &line{reel: l.reel})
 		return both{p, v}, err
 	})
 	if err != nil {
@@ -346,13 +360,10 @@ func (h *Hub) pool(ctx context.Context, l *line) ([]rank.Thing, map[string]View,
 	return out, b.views, nil
 }
 
-func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]View, error) {
-	ts, err := h.topics(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	m, _ := h.Marks(ctx)
-	skip := map[string]bool{}
+// past is what the owner saw, voted on or turned off, and so doesn't get again.
+func (h *Hub) past(ctx context.Context, line *line, now time.Time) (m Marks, skip, off map[string]bool) {
+	m, _ = h.Marks(ctx)
+	skip = map[string]bool{}
 	for id := range m.Votes {
 		skip[id] = true
 	}
@@ -362,7 +373,6 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	for _, id := range line.ids {
 		skip[id] = true
 	}
-	now := time.Now()
 	_ = h.Vault.With(func(db *sql.DB) error {
 		rows, err := db.QueryContext(ctx, `SELECT item FROM shown WHERE at > ?`, now.Add(-10*24*time.Hour).Unix())
 		if err != nil {
@@ -377,14 +387,27 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 		}
 		return nil
 	})
-	off := map[string]bool{}
+	off = map[string]bool{}
 	for _, t := range m.Muted {
 		off[t] = true
 	}
 	for t, k := range m.Kept {
 		off[t] = off[t] || k == "later"
 	}
-	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind NOT IN ('article', 'post')) AND kind <> 'radio' AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
+	return m, skip, off
+}
+
+func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]View, error) {
+	if line.reel {
+		return h.chooseReel(ctx, line)
+	}
+	ts, err := h.topics(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	m, skip, off := h.past(ctx, line, now)
+	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind NOT IN ('article', 'post')) AND kind NOT IN ('radio', 'short') AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -411,8 +434,14 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 			told[i.Topic] = append(told[i.Topic], i.Title)
 		}
 	}
+	lead, bundles := bundled(items, skip)
+	fresh := h.freshSources(ctx, now)
 	for _, i := range items {
 		t := ts[i.Topic]
+		if x, ok := lead[i.ID]; ok && x != i.ID {
+			// Another one stands for it.
+			continue
+		}
 		if skip[i.ID] || off[i.Topic] || skipped[i.By] >= 3 || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
 			continue
 		}
@@ -432,7 +461,12 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 			d = now.Add(-5 * 24 * time.Hour)
 		}
 		pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes, Weight: t.Weight})
-		views[i.ID] = h.view(i, ts, false)
+		v := h.view(i, ts, false)
+		v.Bundle = bundles[i.ID]
+		if v.Fresh == "" && fresh[i.Source.Int64] {
+			v.Fresh = "maker"
+		}
+		views[i.ID] = v
 	}
 	for _, v := range h.ownForFeed(ctx, m.Seen) {
 		if skip[v.ID] {
@@ -446,17 +480,21 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 
 // Page gives part of a feed. An unknown or empty name starts a new one.
 func (h *Hub) Page(ctx context.Context, name string, at, n int) (string, []View, error) {
+	return h.page(ctx, name, false, at, n)
+}
+
+func (h *Hub) page(ctx context.Context, name string, reel bool, at, n int) (string, []View, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lines == nil {
 		h.lines = map[string]*line{}
 	}
 	l := h.lines[name]
-	if l == nil {
+	if l == nil || l.reel != reel {
 		b := make([]byte, 8)
 		rand.Read(b)
 		name, at = hex.EncodeToString(b), 0
-		l = &line{seed: binary.BigEndian.Uint64(b)}
+		l = &line{seed: binary.BigEndian.Uint64(b), reel: reel}
 		h.lines[name] = l
 		h.order = append(h.order, name)
 		most := 12
@@ -489,6 +527,22 @@ func (h *Hub) Page(ctx context.Context, name string, at, n int) (string, []View,
 	}
 	out, err := h.Views(ctx, l.ids[at:at+n])
 	return name, out, err
+}
+
+// Peek gives what a new visit would start with, without counting as one.
+func (h *Hub) Peek(ctx context.Context, n int) ([]View, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	pool, views, err := h.pool(ctx, &line{})
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	out := []View{}
+	for _, t := range rank.Mix(pool, h.taste(ctx), n, now, uint64(now.UnixNano())) {
+		out = append(out, views[t.ID])
+	}
+	return out, nil
 }
 
 // Views finds items by name, in the order asked, and leaves out the ones that are gone.

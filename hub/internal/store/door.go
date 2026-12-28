@@ -83,6 +83,15 @@ func usual(l []Item, s Source, now time.Time) Usual {
 	return Usual{middle(views), middle(likes), middle(rate), middle(age)}
 }
 
+func only(l []Item, short bool) (out []Item) {
+	for _, i := range l {
+		if (i.Kind == "short") == short {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // expected is what a thing this old should have by now, when mid is normal at a source's middle age.
 // Most of what a thing ever gets it gets early, so it grows much slower than time.
 func (u Usual) expected(mid, days float64) float64 {
@@ -96,7 +105,14 @@ const (
 	enoughViews = 1500 // fewer than this after three days, and nobody was much interested
 	enoughLikes = 25
 	poor        = 0.3 // a thing below this part of what's usual did badly
+
+	// A community is only worth following while people are still talking.
+	freshLikes = 20
+	freshDays  = 2
 )
+
+// stale is said of a post nobody is talking about any more. It did nothing wrong, so it isn't listed as refused.
+const stale = "It isn't new any more"
 
 // judge says whether an item comes in, and why not. Every rule it breaks is a reason by itself.
 func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) (int, string) {
@@ -119,9 +135,15 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 			}
 		}
 	}
-	days := now.Sub(time.Unix(i.Date, 0)).Hours() / 24
+	days, soon := now.Sub(time.Unix(i.Date, 0)).Hours()/24, 3.0
+	if i.Net == "Reddit" {
+		if days > freshDays {
+			return out, stale
+		}
+		soon = 1
+	}
 	late := func(why string) (int, string) {
-		if days < 3 {
+		if days < soon {
 			return wait, "Too new to tell"
 		}
 		return out, why
@@ -135,7 +157,7 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 		if l < enoughLikes || v < 2*u.expected(u.views, days) && l/v < 0.45*u.rate {
 			return late("The people who watched it didn't like it much")
 		}
-	} else if i.Net == "Reddit" && i.Likes < enoughLikes || i.Likes > 0 && float64(i.Likes) < poor*u.expected(u.likes, days) {
+	} else if i.Net == "Reddit" && i.Likes < freshLikes || i.Likes > 0 && float64(i.Likes) < poor*u.expected(u.likes, days) {
 		return late("Few people liked it")
 	}
 	if i.Kind == "article" && i.ReadState == "short" && i.Likes == 0 {
@@ -203,7 +225,9 @@ func (d *DB) Judge(ctx context.Context, source int64) error {
 		for k, e := range l {
 			items[k] = e.Item
 		}
-		u := usual(items, s, now)
+		// A short is watched in another way than a video, so each is measured against its own.
+		u := usual(only(items, false), s, now)
+		short := usual(only(items, true), s, now)
 		for _, e := range l {
 			fit, why := in, ""
 			switch {
@@ -214,7 +238,11 @@ func (d *DB) Judge(ctx context.Context, source int64) error {
 			case e.Kept:
 				// Picked by hand.
 			default:
-				fit, why = judge(e.Item, s, u, e.opinion, d.Asks.Load(), now)
+				than := u
+				if e.Kind == "short" {
+					than = short
+				}
+				fit, why = judge(e.Item, s, than, e.opinion, d.Asks.Load(), now)
 			}
 			if fit == e.fit && why == e.refused {
 				continue
@@ -243,7 +271,7 @@ func (d *DB) TurnedAway(ctx context.Context, most int) (l []Refused, why map[str
 	l, why = []Refused{}, map[string]int{}
 	since := time.Now().AddDate(0, 0, -14).Unix()
 	rows, err := d.QueryContext(ctx, `SELECT i.id, i.title, coalesce(nullif(i.by, ''), i.site), i.url, t.name, i.refused, i.added, i.fit FROM items i JOIN topics t ON t.id = i.topic
-		WHERE i.added > ? AND i.source IS NOT NULL AND t.weight > 0 AND i.refused <> 'You don''t follow this any more' ORDER BY i.added DESC, i.title`, since)
+		WHERE i.added > ? AND i.source IS NOT NULL AND t.weight > 0 AND i.refused NOT IN ('You don''t follow this any more', ?) ORDER BY i.added DESC, i.title`, since, stale)
 	if err != nil {
 		return nil, nil, 0, 0, err
 	}

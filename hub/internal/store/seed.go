@@ -25,6 +25,7 @@ type Seed struct {
 			AllowDownload bool   `json:"allow_download"`
 			Must          string `json:"must"`
 			Never         string `json:"never"`
+			Because       string `json:"because"`
 		} `json:"sources"`
 	} `json:"topics"`
 	Nodes []struct {
@@ -44,7 +45,7 @@ type Seed struct {
 // Every is how often each kind of source is asked, in seconds, when the file doesn't say.
 var Every = map[string]int64{
 	"feed": 3600, "youtube": 2 * 3600, "podcast": 6 * 3600, "releases": 24 * 3600, "bluesky": 3600, "mastodon": 2 * 3600, "lemmy": 2 * 3600,
-	"hackernews": 3 * 3600, "telegram": 2 * 3600, "commons": 24 * 3600, "apod": 12 * 3600, "xkcd": 12 * 3600, "arxiv": 24 * 3600, "reddit": 24 * 3600, "radio": 7 * 24 * 3600,
+	"hackernews": 3 * 3600, "telegram": 2 * 3600, "commons": 24 * 3600, "apod": 12 * 3600, "xkcd": 12 * 3600, "arxiv": 24 * 3600, "reddit": 8 * 3600, "radio": 7 * 24 * 3600, "github": 24 * 3600,
 }
 
 // LoadSeed puts the file's topics, sources, map and hand-picked items in. Loading it again changes only what the file changed.
@@ -99,9 +100,9 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 			if every == 0 {
 				return fmt.Errorf("topic %s: no such kind of source: %q", t.ID, x.Kind)
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, img, every, allow_download, must, never) VALUES (?,?,?,?,?,?,?,?,?)
-				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, must = excluded.must, never = excluded.never, found_by = 'owner', off = 0, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
-				x.Kind, x.URL, x.Title, t.ID, x.Img, every, x.AllowDownload, x.Must, never(s.Never, x.Never)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, img, every, allow_download, must, never, since, because) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, must = excluded.must, never = excluded.never, because = excluded.because, found_by = 'owner', off = paused, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
+				x.Kind, x.URL, x.Title, t.ID, x.Img, every, x.AllowDownload, x.Must, never(s.Never, x.Never), now, x.Because); err != nil {
 				return fmt.Errorf("source %s: %w", x.URL, err)
 			}
 		}

@@ -31,7 +31,8 @@ const rows = `[
 {"dataType":"post","id":"g1","title":"My mast fell off","body":"%[2]s","link":"https://www.reddit.com/r/boats/comments/g1/","author":"fay","flair":"Help Needed","score":400,"imageUrls":null,"createdAt":"%[1]s"},
 {"dataType":"post","id":"h1","title":"Not for everyone","link":"https://i.redd.it/h1.jpeg","author":"gus","score":5000,"imageUrls":["https://i.redd.it/h1.jpeg"],"isNsfw":true,"createdAt":"%[1]s"},
 {"dataType":"post","id":"i1","title":"Two words","body":"Hm.","link":"https://www.reddit.com/r/boats/comments/i1/","author":"hue","score":3000,"imageUrls":null,"createdAt":"%[1]s"},
-{"dataType":"post","id":"j1","title":".","link":"https://i.redd.it/j1.jpeg","author":"ian","score":900,"imageUrls":["https://i.redd.it/j1.jpeg"],"createdAt":"%[1]s"}
+{"dataType":"post","id":"j1","title":".","link":"https://i.redd.it/j1.jpeg","author":"ian","score":900,"imageUrls":["https://i.redd.it/j1.jpeg"],"createdAt":"%[1]s"},
+{"dataType":"post","id":"k1","title":"A storm last week","link":"https://i.redd.it/k1.jpeg","author":"jan","score":9000,"imageUrls":["https://i.redd.it/k1.jpeg"],"createdAt":"2020-01-02T03:04:05Z"}
 ]`
 
 // pretend is an Apify that knows one key, and a run that takes one look before it's done.
@@ -53,7 +54,7 @@ func pretend(t *testing.T, ends string) (asked map[string]any) {
 		asked["actor"], asked["most"] = r.PathValue("actor"), r.URL.Query().Get("maxTotalChargeUsd")
 		var in map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		asked["urls"] = fmt.Sprint(in["startUrls"])
+		asked["urls"], asked["time"] = fmt.Sprint(in["startUrls"]), in["time"]
 		if ends == "poor" {
 			w.WriteHeader(http.StatusPaymentRequired)
 			return
@@ -70,7 +71,7 @@ func pretend(t *testing.T, ends string) (asked map[string]any) {
 		fmt.Fprintf(w, `{"data":{"id":"r1","status":%q,"defaultDatasetId":"d1"}}`, s)
 	}))
 	mux.HandleFunc("GET /datasets/d1/items", guard(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, rows, time.Now().Add(-100*time.Hour).UTC().Format(time.RFC3339), strings.Repeat("The river was quiet. ", 20))
+		fmt.Fprintf(w, rows, time.Now().Add(-20*time.Hour).UTC().Format(time.RFC3339), strings.Repeat("The river was quiet. ", 20))
 	}))
 	mux.HandleFunc("GET /archive", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	s := httptest.NewServer(mux)
@@ -108,7 +109,7 @@ func TestRedditThroughApify(t *testing.T) {
 	if l, _ := db.Sources(ctx, ``); l[0].Error != "" || l[0].Title != "r/boats" || l[0].NextAt < time.Now().Unix()+86000 {
 		t.Fatalf("the source: %+v", l[0])
 	}
-	if asked["actor"] != "dami_studio~reddit-scraper" || asked["most"] != "0.02" || asked["urls"] != "[https://www.reddit.com/r/boats]" {
+	if asked["actor"] != "dami_studio~reddit-scraper" || asked["most"] != "0.02" || asked["time"] != "day" || asked["urls"] != "[https://www.reddit.com/r/boats]" {
 		t.Errorf("asked for %v", asked)
 	}
 	l, err := db.Items(ctx, `ORDER BY likes DESC`)

@@ -48,7 +48,7 @@ func weight(m map[string]float64, k string) float64 {
 // Score says how good an item is within its topic. Newer is better, and it halves
 // after a few days for news and posts, after weeks for films, songs and long reads.
 func Score(t Thing, taste Taste, now time.Time, r *rand.Rand) float64 {
-	half := map[string]float64{"post": 2, "article": 6, "podcast": 9, "video": 12, "song": 60, "film": 90, "episode": 90, "picture": 20, "comic": 20}[t.Kind]
+	half := map[string]float64{"post": 2, "article": 6, "podcast": 9, "video": 12, "short": 14, "song": 60, "film": 90, "episode": 90, "picture": 20, "comic": 20}[t.Kind]
 	if half == 0 {
 		half = 10
 	}
@@ -67,7 +67,7 @@ func Score(t Thing, taste Taste, now time.Time, r *rand.Rand) float64 {
 
 func group(kind string) string {
 	switch kind {
-	case "film", "episode", "video":
+	case "film", "episode", "video", "short":
 		return "watch"
 	case "podcast", "radio":
 		return "talk"

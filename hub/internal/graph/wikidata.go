@@ -85,6 +85,19 @@ func (g *Graph) Grow(ctx context.Context, most int, log *slog.Logger) (added int
 	return added, g.Reload(ctx)
 }
 
+// Look asks Wikidata about one thing right away and says how many links that gave.
+func (g *Graph) Look(ctx context.Context, id string) (int, error) {
+	n, ok := g.Get(id)
+	if !ok {
+		return 0, fmt.Errorf("%q isn't on the map", id)
+	}
+	added, err := g.lookup(ctx, id, n.Label, n.Kind)
+	if err != nil {
+		return added, err
+	}
+	return added, g.Reload(ctx)
+}
+
 func (g *Graph) lookup(ctx context.Context, id, label, kind string) (int, error) {
 	q := id
 	if !(len(id) > 1 && id[0] == 'Q' && strings.Trim(id[1:], "0123456789") == "") {

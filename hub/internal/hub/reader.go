@@ -34,7 +34,9 @@ const (
 // ReadNew has the reader go over what nobody has an opinion on yet.
 func (h *Hub) ReadNew(ctx context.Context) {
 	ready := h.Asker != nil && h.Asker.Ready(ctx)
-	h.DB.Asks.Store(ready)
+	if err := h.DB.SetAsks(ctx, ready); err != nil {
+		h.Log.Warn("reader", "err", err)
+	}
 	last, _ := time.Parse(time.RFC3339, h.DB.Meta(ctx, "read"))
 	if !ready || time.Since(last) < pileRest || time.Since(last) < readRest && h.DB.Waiting(ctx) < pile {
 		return

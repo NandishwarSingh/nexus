@@ -124,3 +124,25 @@ func TestTheOwnerHasTheLastWord(t *testing.T) {
 		t.Fatalf("letting in what isn't there: %v", err)
 	}
 }
+
+func TestNothingSlipsInUnreadAfterARestart(t *testing.T) {
+	ctx := t.Context()
+	p := filepath.Join(t.TempDir(), "t.db")
+	for _, there := range []bool{false, true, true, false} {
+		d, err := Open(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.SetAsks(ctx, there); err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+		if d, err = Open(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if d.Asks.Load() != there {
+			t.Errorf("a reader is there: %v, and after a restart the hub thinks %v", there, !there)
+		}
+		d.Close()
+	}
+}

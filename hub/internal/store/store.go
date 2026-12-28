@@ -48,7 +48,21 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return &DB{DB: db}, nil
+	d := &DB{DB: db}
+	d.Asks.Store(d.Meta(ctx, "reader") == "yes")
+	return d, nil
+}
+
+// SetAsks says whether a reader is there. It is remembered, so nothing slips in unread while the hub starts.
+func (d *DB) SetAsks(ctx context.Context, there bool) error {
+	if d.Asks.Swap(there) == there {
+		return nil
+	}
+	v := "no"
+	if there {
+		v = "yes"
+	}
+	return d.SetMeta(ctx, "reader", v)
 }
 
 // Migrate runs the timestamped files in dir that haven't run yet.

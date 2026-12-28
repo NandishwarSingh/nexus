@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+dist/
+/hub/nexus
+*.local
+/private/
+!/hub/internal/app/dist/
+/hub/internal/app/dist/*
+!/hub/internal/app/dist/.gitkeep

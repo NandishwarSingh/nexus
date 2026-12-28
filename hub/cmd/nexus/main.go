@@ -1,0 +1,188 @@
+// Command nexus is the home hub: one program with the feed, the library, the map and the vault.
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/NandishwarSingh/nexus/hub/internal/app"
+	"github.com/NandishwarSingh/nexus/hub/internal/fetch"
+	"github.com/NandishwarSingh/nexus/hub/internal/graph"
+	"github.com/NandishwarSingh/nexus/hub/internal/hub"
+	"github.com/NandishwarSingh/nexus/hub/internal/library"
+	"github.com/NandishwarSingh/nexus/hub/internal/mcpd"
+	"github.com/NandishwarSingh/nexus/hub/internal/store"
+	"github.com/NandishwarSingh/nexus/hub/internal/vault"
+)
+
+var version = "dev"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	cmd := "help"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(ctx)
+	case "sources":
+		err = sources(ctx, os.Args[2:])
+	default:
+		fmt.Fprintln(os.Stderr, "usage: nexus serve | sources FILE")
+		os.Exit(2)
+	}
+	if err != nil && ctx.Err() == nil {
+		fmt.Fprintln(os.Stderr, "nexus:", err)
+		os.Exit(1)
+	}
+}
+
+// sources reads every source in a file once, into a throwaway database, and says which ones answer.
+func sources(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("give it the file with the sources")
+	}
+	dir, err := os.MkdirTemp("", "nexus-sources-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	db, err := store.Open(ctx, dir+"/try.db")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := db.LoadSeed(ctx, args[0]); err != nil {
+		return err
+	}
+	f := &fetch.Fetcher{DB: db, Log: slog.New(slog.DiscardHandler)}
+	list, err := db.Sources(ctx, `ORDER BY kind, topic`)
+	if err != nil {
+		return err
+	}
+	jobs := make(chan int64)
+	done := make(chan struct{})
+	for range 12 {
+		go func() {
+			for id := range jobs {
+				_ = f.Check(ctx, id)
+			}
+			done <- struct{}{}
+		}()
+	}
+	for _, s := range list {
+		jobs <- s.ID
+	}
+	close(jobs)
+	for range 12 {
+		<-done
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	list, err = db.Sources(ctx, `ORDER BY kind, topic`)
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		var n, pics int
+		var last int64
+		_ = db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(img <> ''), 0), coalesce(max(date), 0) FROM items WHERE source = ?`, s.ID).Scan(&n, &pics, &last)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d items\t%d pictures\t%s\t%s\n", s.Kind, s.Topic, s.Title, n, pics, time.Unix(last, 0).Format(time.DateOnly), s.Error)
+	}
+	return w.Flush()
+}
+
+func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
+
+// serve runs the hub until it's told to stop. Everything it needs comes from the environment:
+//
+//	NEXUS_DATA    where everything is kept
+//	NEXUS_SEED    the file with topics, sources and the start of the map
+//	NEXUS_LISTEN  address on this machine, 127.0.0.1:8484
+//	NEXUS_HOST    the name it's reached by, such as home.tail1234.ts.net
+//	NEXUS_OWNER   the tailnet login that may come in
+//	NEXUS_DENY    tailnet addresses that may not, separated by commas
+//	NEXUS_OPEN    1 turns the door off, only for work on the hub itself
+//	NEXUS_CLAUDE  path of the claude program, for free questions
+//	NEXUS_SIGNIN  the command that signs it in, shown in the app
+func serve(ctx context.Context) error {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	data := env("NEXUS_DATA", "/var/lib/nexus")
+	listen := env("NEXUS_LISTEN", "127.0.0.1:8484")
+	door := hub.Door{Owner: os.Getenv("NEXUS_OWNER"), Host: os.Getenv("NEXUS_HOST"), Token: rand.Text(), Open: os.Getenv("NEXUS_OPEN") == "1"}
+	for _, a := range strings.Split(os.Getenv("NEXUS_DENY"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			door.Deny = append(door.Deny, a)
+		}
+	}
+	if door.Owner == "" && !door.Open {
+		return fmt.Errorf("NEXUS_OWNER says who may come in, and it isn't set")
+	}
+	if door.Open && !strings.HasPrefix(listen, "127.0.0.1:") && !strings.HasPrefix(listen, "localhost:") {
+		return fmt.Errorf("NEXUS_OPEN only works on 127.0.0.1")
+	}
+	for _, d := range []string{"", "pics", "vault", "library", "claude"} {
+		if err := os.MkdirAll(filepath.Join(data, d), 0o700); err != nil {
+			return err
+		}
+	}
+	db, err := store.Open(ctx, filepath.Join(data, "nexus.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	seed := os.Getenv("NEXUS_SEED")
+	if seed != "" {
+		if err := db.LoadSeed(ctx, seed); err != nil {
+			return err
+		}
+	}
+	v, err := vault.Load(ctx, filepath.Join(data, "vault"))
+	if err != nil {
+		return err
+	}
+	lib, err := library.New(db, v, filepath.Join(data, "library"), env("NEXUS_TMP", filepath.Join(os.TempDir(), "nexus")), log)
+	if err != nil {
+		return err
+	}
+	g := &graph.Graph{DB: db}
+	if err := g.Reload(ctx); err != nil {
+		return err
+	}
+	f := &fetch.Fetcher{DB: db, Log: log, Online: hub.Online}
+	h := &hub.Hub{DB: db, Vault: v, Lib: lib, Graph: g, Fetch: f, Log: log, Pics: filepath.Join(data, "pics"), Backup: filepath.Join(data, "backup"), SignIn: os.Getenv("NEXUS_SIGNIN")}
+	if bin := os.Getenv("NEXUS_CLAUDE"); bin != "" {
+		limit, _ := strconv.Atoi(env("NEXUS_CLAUDE_CAP", "60"))
+		h.Asker = &hub.Claude{Bin: bin, Home: filepath.Join(data, "claude"), MCP: "http://" + listen + "/mcp", Token: door.Token, Cap: limit}
+	}
+	go f.Run(ctx)
+	go (&fetch.Pages{Fetcher: f, Dir: h.Pics, SeedDir: filepath.Join(filepath.Dir(seed), "pictures")}).Run(ctx)
+	go lib.Run(ctx)
+	go h.Run(ctx)
+	s := &http.Server{Addr: listen, Handler: h.Handler(door, app.Files(), mcpd.Handler(h, version)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = s.Shutdown(c)
+	}()
+	log.Info("nexus is up", "version", version, "at", listen, "data", data)
+	if err := s.ListenAndServe(); err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}

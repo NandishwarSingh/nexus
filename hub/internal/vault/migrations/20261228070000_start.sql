@@ -1,0 +1,29 @@
+-- +goose Up
+CREATE TABLE marks (item TEXT NOT NULL, what TEXT NOT NULL CHECK (what IN ('up','down','save','seen','done')), at INTEGER NOT NULL, topic TEXT NOT NULL DEFAULT '', slot TEXT NOT NULL DEFAULT '', PRIMARY KEY (item, what)) STRICT, WITHOUT ROWID;
+CREATE INDEX marks_what ON marks(what, at DESC);
+CREATE TABLE places (item TEXT PRIMARY KEY, sec REAL NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE TABLE shown (item TEXT PRIMARY KEY, at INTEGER NOT NULL, slot TEXT NOT NULL) STRICT;
+CREATE TABLE notes (id INTEGER PRIMARY KEY, item TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, gone INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX notes_item ON notes(item);
+CREATE TABLE prefs (k TEXT PRIMARY KEY, v TEXT NOT NULL) STRICT;
+CREATE TABLE topic_prefs (topic TEXT PRIMARY KEY, muted INTEGER NOT NULL DEFAULT 0, followed INTEGER NOT NULL DEFAULT 1, kept TEXT NOT NULL DEFAULT '', until INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE interests (name TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, last INTEGER NOT NULL, topic TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, name)) STRICT;
+CREATE TABLE docs (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('document','chat','media')), title TEXT NOT NULL, ext TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, sha TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', words INTEGER NOT NULL DEFAULT 0, sections INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL, taken INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, closed INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '', people TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX docs_parent ON docs(parent);
+CREATE TABLE sections (id INTEGER PRIMARY KEY, doc TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE, n INTEGER NOT NULL, label TEXT NOT NULL, who TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0, file TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, UNIQUE (doc, n)) STRICT;
+CREATE VIRTUAL TABLE sections_fts USING fts5(label, text, content='sections', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+-- +goose StatementBegin
+CREATE TRIGGER sections_ai AFTER INSERT ON sections BEGIN INSERT INTO sections_fts(rowid, label, text) VALUES (new.id, new.label, new.text); END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER sections_ad AFTER DELETE ON sections BEGIN INSERT INTO sections_fts(sections_fts, rowid, label, text) VALUES ('delete', old.id, old.label, old.text); END;
+-- +goose StatementEnd
+CREATE TABLE goals (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, about TEXT NOT NULL, what TEXT NOT NULL, want INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT 'nexus', at INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0, stopped INTEGER NOT NULL DEFAULT 0, ended TEXT NOT NULL DEFAULT '', UNIQUE (kind, about, at)) STRICT;
+CREATE TABLE talk (id INTEGER PRIMARY KEY, who TEXT NOT NULL, text TEXT NOT NULL, items TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL) STRICT;
+CREATE TABLE reads (at INTEGER NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, about TEXT NOT NULL, doc TEXT NOT NULL DEFAULT '') STRICT;
+
+-- +goose Down
+DROP TABLE reads; DROP TABLE talk; DROP TABLE goals; DROP TABLE sections_fts; DROP TABLE sections; DROP TABLE docs; DROP TABLE interests; DROP TABLE topic_prefs; DROP TABLE prefs; DROP TABLE notes; DROP TABLE shown; DROP TABLE places; DROP TABLE marks;

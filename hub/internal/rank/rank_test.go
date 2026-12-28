@@ -1,0 +1,93 @@
+package rank
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+
+func pool(like, surprise, fresh, own int) []Thing {
+	kinds := []string{"video", "article", "post", "song", "podcast", "picture"}
+	var out []Thing
+	add := func(slot string, n, topics int, own bool) {
+		for k := range n {
+			out = append(out, Thing{ID: fmt.Sprintf("%s-%v-%d", slot, own, k), Slot: slot, Topic: fmt.Sprintf("%s-t%d", slot, k%topics), Source: fmt.Sprintf("s%d", k%17), Kind: kinds[k%len(kinds)], Date: now.Add(-time.Duration(k) * time.Hour), Own: own})
+		}
+	}
+	add(Like, like, 7, false)
+	add(Surprise, surprise, 5, false)
+	add(New, fresh, 4, false)
+	add(Like, own, 1, true)
+	return out
+}
+
+func TestEveryTenHoldsFourFourTwo(t *testing.T) {
+	got := Mix(pool(900, 900, 500, 60), Taste{}, 1000, now, 1)
+	if len(got) != 1000 {
+		t.Fatalf("%d cards", len(got))
+	}
+	seen := map[string]bool{}
+	for b := 0; b < 1000; b += 10 {
+		n, own := map[string]int{}, 0
+		for _, x := range got[b : b+10] {
+			n[x.Slot]++
+			if x.Own {
+				own++
+			}
+			if seen[x.ID] {
+				t.Fatalf("%s came twice", x.ID)
+			}
+			seen[x.ID] = true
+		}
+		if n[Like] != 4 || n[Surprise] != 4 || n[New] != 2 {
+			t.Fatalf("cards %d to %d: %v", b, b+9, n)
+		}
+		if own > 2 {
+			t.Fatalf("cards %d to %d: %d of the owner's own", b, b+9, own)
+		}
+	}
+}
+
+func TestAnEmptyPoolIsNotFilledFromAnother(t *testing.T) {
+	got := Mix(pool(200, 0, 100, 0), Taste{}, 100, now, 1)
+	if len(got) != 60 {
+		t.Fatalf("%d cards, want 60", len(got))
+	}
+	for _, x := range got {
+		if x.Slot == Surprise {
+			t.Fatal("a surprise out of nowhere")
+		}
+	}
+}
+
+func TestNeighbours(t *testing.T) {
+	got := Mix(pool(300, 300, 200, 40), Taste{}, 200, now, 3)
+	last := ""
+	for k, x := range got {
+		if k > 0 && x.Own && got[k-1].Own {
+			t.Fatalf("two of the owner's own in a row at %d", k)
+		}
+		if x.Slot == New {
+			if x.Topic == last {
+				t.Fatalf("two new things in a row from %s", last)
+			}
+			last = x.Topic
+		}
+	}
+}
+
+func TestTasteChangesTheOrder(t *testing.T) {
+	count := func(w float64) (n int) {
+		for _, x := range Mix(pool(300, 300, 200, 0), Taste{Topic: map[string]float64{"like-t1": w}}, 50, now, 5) {
+			if x.Topic == "like-t1" {
+				n++
+			}
+		}
+		return
+	}
+	if low, high := count(0.1), count(3); low >= high {
+		t.Fatalf("skipped topic %d cards, liked topic %d", low, high)
+	}
+}

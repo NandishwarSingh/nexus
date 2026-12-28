@@ -23,8 +23,10 @@ var Pattern = [10]string{Like, Surprise, Like, New, Surprise, Like, Surprise, Li
 // Thing is what the ranking knows about one item.
 type Thing struct {
 	ID, Topic, Source, Kind, Slot string
-	Date                          time.Time
-	Views, Likes                  int64
+	// Place is the site it's on. Empty means it doesn't count, as with songs.
+	Place        string
+	Date         time.Time
+	Views, Likes int64
 	// Own is one of the owner's films, episodes or songs.
 	Own bool
 	// Again is a song the owner likes, back for another time.
@@ -111,6 +113,9 @@ type scored struct {
 // aimed says whether a place is for a goal. They're spread evenly over the ten.
 func aimed(k, share int) bool { return (k%10+1)*share/10 > k%10*share/10 }
 
+// onePlace is how many of every ten may come from the same site while another has something that fits.
+const onePlace = 3
+
 // near is how many of a topic's best are looked at for one place.
 const near = 40
 
@@ -164,7 +169,7 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 		}
 	}
 	var out []Thing
-	sources, kinds := map[string]int{}, map[string]int{}
+	sources, kinds, places := map[string]int{}, map[string]int{}, map[string]int{}
 	lastNew := ""
 	own, back := 0, false
 	slices.SortFunc(again, func(a, b scored) int { return cmp.Or(cmp.Compare(b.s, a.s), strings.Compare(a.ID, b.ID)) })
@@ -200,6 +205,9 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 					continue
 				}
 				s *= math.Pow(0.5, float64(sources[t.Source])) * math.Pow(0.72, float64(kinds[group(t.Kind)]))
+				if t.Place != "" && places[t.Place] >= onePlace {
+					s *= 0.02
+				}
 				// Own things get a fair chance at two of the four liked places.
 				if t.Own && own < 2 && slot == Like {
 					s *= 1.6
@@ -216,6 +224,7 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 			own, back = 0, false
 			clear(sources)
 			clear(kinds)
+			clear(places)
 		}
 		slot := Pattern[k%10]
 		// One of the four liked places in every ten is for a song that was liked before.
@@ -251,6 +260,7 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 		out = append(out, t)
 		sources[t.Source]++
 		kinds[group(t.Kind)]++
+		places[t.Place]++
 		if t.Own {
 			own++
 		}

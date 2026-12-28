@@ -115,3 +115,35 @@ func TestTopicsGetTheirShare(t *testing.T) {
 		}
 	}
 }
+
+func TestOneSiteDoesNotFillTheFeed(t *testing.T) {
+	now := time.Now()
+	var tube, all []Thing
+	for _, slot := range []string{Like, Surprise, New} {
+		for k := range 40 {
+			// The videos are newer and far more watched than anything else.
+			tube = append(tube, Thing{ID: fmt.Sprint(slot, "v", k), Topic: fmt.Sprint(slot, k%3), Source: fmt.Sprint("channel", k), Kind: "video", Slot: slot, Place: "Videos", Date: now, Views: 1e6, Likes: 1e5})
+			all = append(all, Thing{ID: fmt.Sprint(slot, "a", k), Topic: fmt.Sprint(slot, k%3), Source: fmt.Sprint("paper", k), Kind: "article", Slot: slot, Place: fmt.Sprint("site", k%9), Date: now.Add(-72 * time.Hour)})
+		}
+	}
+	for seed := range uint64(20) {
+		l := Mix(append(all, tube...), Taste{}, 30, now, seed)
+		if len(l) != 30 {
+			t.Fatalf("%d things, want 30", len(l))
+		}
+		for ten := range 3 {
+			n := 0
+			for _, x := range l[ten*10 : ten*10+10] {
+				if x.Place == "Videos" {
+					n++
+				}
+			}
+			if n > onePlace {
+				t.Fatalf("seed %d: %d of ten from one site", seed, n)
+			}
+		}
+		if l := Mix(tube, Taste{}, 30, now, seed); len(l) != 30 {
+			t.Fatalf("with one site only there are %d things, want 30", len(l))
+		}
+	}
+}

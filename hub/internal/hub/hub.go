@@ -483,6 +483,9 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 		}
 		thing := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: counts(i, now), Views: i.Views, Likes: i.Likes, Weight: t.Weight}
 		v := h.view(i, ts, false)
+		if i.Kind != "song" {
+			thing.Place = cmp.Or(i.Net, i.Site)
+		}
 		v.Bundle = bundles[i.ID]
 		if v.Fresh == "" && fresh[i.Source.Int64] {
 			v.Fresh = "maker"

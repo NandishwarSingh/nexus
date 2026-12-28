@@ -20,13 +20,19 @@ import (
 
 var strict = bluemonday.StrictPolicy()
 var spaces = regexp.MustCompile(`[ \t\r\f\v]+`)
-var breaks = regexp.MustCompile(`(?i)</p>|<br\s*/?>|</div>|</li>|</h\d>`)
+var breaks = regexp.MustCompile(`(?i)</?p(\s[^>]*)?>|<br\s*/?>|</?div(\s[^>]*)?>|</li>|</h\d>|</tr>|</blockquote>`)
+var verbatim = regexp.MustCompile(`(?is)<pre[\s>].*?</pre>`)
 
-// Plain turns a piece of a web page into text, keeping its paragraphs.
 // teaser is what sites put at the end of a summary to get a click.
 var teaser = regexp.MustCompile(`(?i)\s*(\[?(\.\.\.|…)\]?\s*)?(read more|continue reading|read the full (story|article)|the post .{3,200} appeared first on .{2,80})[\s.…»→]*$`)
 
+// Plain turns a piece of a web page into text, keeping its paragraphs. Line ends in
+// a page are only spaces, except in code; in plain text they are kept.
 func Plain(s string) string {
+	if breaks.MatchString(s) {
+		s = verbatim.ReplaceAllStringFunc(s, func(c string) string { return strings.ReplaceAll(c, "\n", "<br>") })
+		s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+	}
 	s = breaks.ReplaceAllString(s, "\n")
 	s = html.UnescapeString(strict.Sanitize(s))
 	var out []string

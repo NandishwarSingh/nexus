@@ -63,16 +63,16 @@ func (h *Hub) Night(ctx context.Context) {
 		at := time.Now()
 		if err := f(ctx); err != nil && ctx.Err() == nil {
 			h.Log.Warn("night: "+name, "err", err)
-			h.DB.Note(ctx, "problem", name+": "+err.Error())
+			h.DB.Note(ctx, "problem", "Didn't finish: "+name+". It tries again tomorrow night")
 		} else {
 			h.Log.Info("night: "+name, "took", time.Since(at).Round(time.Millisecond))
 		}
 	}
 	step("copy of the database", h.copyDB)
-	step("map", func(ctx context.Context) error {
+	step("growing the map", func(ctx context.Context) error {
 		n, err := h.Graph.Grow(ctx, 40, h.Log)
 		if n > 0 {
-			h.DB.Note(ctx, "map", fmt.Sprintf("Added %d links to the map", n))
+			h.DB.Note(ctx, "map", "Added "+count(n, "link", "links")+" to the map")
 			// Old items may name the new things.
 			_ = h.DB.SetMeta(ctx, "mentioned", "0")
 		}
@@ -93,7 +93,7 @@ func (h *Hub) Night(ctx context.Context) {
 	step("file check", func(ctx context.Context) error {
 		bad, err := h.Lib.Check(ctx, 20e9)
 		if len(bad) > 0 {
-			h.DB.Note(ctx, "problem", fmt.Sprintf("%d library files don't match their checksum any more", len(bad)))
+			h.DB.Note(ctx, "problem", count(len(bad), "library file doesn't", "library files don't")+" match their checksum any more")
 		}
 		return err
 	})
@@ -220,7 +220,7 @@ func (h *Hub) tryNew(ctx context.Context) error {
 			return err
 		}
 		if id != "" {
-			h.DB.Note(ctx, "topic", fmt.Sprintf("Started trying %s, %d things so far", n.Label, count))
+			h.DB.Note(ctx, "topic", fmt.Sprintf("Started trying %s, %d so far", n.Label, count))
 			return nil
 		}
 	}
@@ -336,7 +336,7 @@ func (h *Hub) weak(ctx context.Context) error {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n > 0 {
-		h.DB.Note(ctx, "topic", fmt.Sprintf("Let go of %d sources that never answered", n))
+		h.DB.Note(ctx, "topic", "Let go of "+count(int(n), "source", "sources")+" that never answered")
 	}
 	return nil
 }
@@ -385,7 +385,7 @@ func (h *Hub) prune(ctx context.Context) error {
 		os.Remove(filepath.Join(h.Pics, id+".jpg"))
 	}
 	if len(gone) > 0 {
-		h.DB.Note(ctx, "tidy", fmt.Sprintf("Cleared %d old items", len(gone)))
+		h.DB.Note(ctx, "tidy", "Cleared "+count(len(gone), "old item", "old items"))
 	}
 	return nil
 }
@@ -444,7 +444,7 @@ func (h *Hub) Goals(ctx context.Context) ([]Goal, error) {
 			if kept == "keep" {
 				limit = "Until " + time.Unix(until, 0).Format("2 January")
 			}
-			out = append(out, Goal{What: "Find out if " + strings.ToLower(t.Name[:1]) + t.Name[1:] + " is for you", Done: min(opened, 3), Of: 3, Limit: limit, By: "nexus", Topic: t.ID})
+			out = append(out, Goal{What: "Find out if you like " + t.Name, Done: min(opened, 3), Of: 3, Limit: limit, By: "nexus", Topic: t.ID})
 		}
 		return nil
 	})
@@ -472,7 +472,7 @@ type Status struct {
 }
 
 func (h *Hub) Status(ctx context.Context) Status {
-	s := Status{Free: h.Lib.Free(), Night: h.DB.Meta(ctx, "night"), Vault: h.Vault.State(), Claude: h.Asker != nil && h.Asker.Ready(ctx), Online: Online(ctx), Failing: []map[string]any{}, Events: []map[string]any{}, Blocker: blocker(ctx)}
+	s := Status{Free: h.Lib.Free(), Night: h.DB.Meta(ctx, "night"), Vault: h.Lock(), Claude: h.Asker != nil && h.Asker.Ready(ctx), Online: Online(ctx), Failing: []map[string]any{}, Events: []map[string]any{}, Blocker: blocker(ctx)}
 	s.Nodes, s.Links = h.Graph.Size()
 	_ = h.DB.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(img_state = 'ok'), 0) FROM items`).Scan(&s.Items, &s.Pictures)
 	_ = h.DB.QueryRowContext(ctx, `SELECT count(*) FROM sources WHERE off = 0`).Scan(&s.Sources)

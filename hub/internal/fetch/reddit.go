@@ -13,12 +13,9 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
-// Reddit itself turns programs away, so its posts come from the public archives.
-// They copy a post minutes after it's written, so scores are read again a day later.
-var archives = []string{
-	"https://arctic-shift.photon-reddit.com/api/posts/search?limit=100&sort=desc&subreddit=%s&after=%d&before=%d",
-	"https://api.pullpush.io/reddit/search/submission/?size=100&sort=desc&subreddit=%s&after=%d&before=%d",
-}
+// Reddit itself turns programs away, so its posts come from a public archive that allows it.
+// It copies a post minutes after it's written, so posts are read once their scores have settled.
+const archive = "https://arctic-shift.photon-reddit.com/api/posts/search?limit=100&sort=desc&subreddit=%s&after=%d&before=%d"
 
 type redditPost struct {
 	ID, Title, Author, Selftext, URL, Permalink string
@@ -42,20 +39,13 @@ type redditPost struct {
 func readReddit(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item, error) {
 	name := s.URL[strings.LastIndex(s.URL, "/")+1:]
 	now := time.Now()
-	var posts []redditPost
-	var last error
-	for _, a := range archives {
-		var r struct {
-			Data  []redditPost
-			Error any
-		}
-		if last = f.json(ctx, fmt.Sprintf(a, url.QueryEscape(name), now.Add(-7*24*time.Hour).Unix(), now.Add(-20*time.Hour).Unix()), &r); last == nil && len(r.Data) > 0 {
-			posts = r.Data
-			break
-		}
+	var r struct{ Data []redditPost }
+	if err := f.json(ctx, fmt.Sprintf(archive, url.QueryEscape(name), now.Add(-7*24*time.Hour).Unix(), now.Add(-20*time.Hour).Unix()), &r); err != nil {
+		return nil, err
 	}
+	posts := r.Data
 	if len(posts) == 0 {
-		return nil, cmp.Or(last, fmt.Errorf("the archives have nothing new from r/%s", name))
+		return nil, fmt.Errorf("the archive has nothing new from r/%s", name)
 	}
 	slices.SortFunc(posts, func(a, b redditPost) int {
 		return cmp.Compare(b.Score+int64(2*b.Comments), a.Score+int64(2*a.Comments))

@@ -246,22 +246,26 @@ export function FilePage({ id, at }: { id: string; at: number }) {
   );
 }
 
+/* An export has the wall clock of the phone and no time zone, so it is shown as it was written. */
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
 function Chat({ list, me, at, mark }: { list: Section[]; me: string; at: number; mark: React.RefObject<HTMLElement | null> }) {
   const rows = useMemo(() => list.map((m, k) => {
     const p = list[k - 1], d = m.at ? new Date(m.at * 1000) : null, pd = p?.at ? new Date(p.at * 1000) : null;
-    return { m, d, newDay: !!d && (!pd || d.toDateString() !== pd.toDateString()), name: !!m.who && m.who !== p?.who };
+    return { m, d, newDay: !!d && (!pd || date.format(d) !== date.format(pd)), name: !!m.who && m.who !== p?.who };
   }), [list]);
   return (
     <div className="nx-chat">
       {rows.map(({ m, d, newDay, name }) => (
         <Fragment key={m.n}>
-          {newDay && <p className="nx-chat__day">{day(d!.toISOString())}</p>}
+          {newDay && <p className="nx-chat__day">{date.format(d!)}</p>}
           {!m.who ? <p className="nx-chat__sys">{m.text}</p> : (
             <article ref={m.n === at ? mark : undefined} data-me={m.who === me || undefined} data-at={(at > 0 && m.n === at) || undefined}>
               {name && m.who !== me && <b>{m.who}</b>}
               {m.file && (/\.(jpe?g|png|webp|gif)$/.test(m.file) ? <a href={`/file/${m.file}`} target="_blank" rel="noreferrer"><img src={`/file/${m.file}`} alt="" loading="lazy" /></a> : /\.(opus|ogg|mp3|m4a|wav)$/.test(m.file) ? <audio controls preload="none" src={`/file/${m.file}`} /> : /\.(mp4|mov|webm)$/.test(m.file) ? <video controls preload="none" playsInline src={`/file/${m.file}`} /> : <a className="nx-act nx-act--b" href={`/file/${m.file}?save=1`}><I.File size={18} />{m.file.split(".").pop()!.toUpperCase()}</a>)}
               {m.text && <p>{m.text}</p>}
-              {d && <time>{d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</time>}
+              {d && <time>{clock.format(d)}</time>}
             </article>
           )}
         </Fragment>

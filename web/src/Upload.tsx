@@ -126,7 +126,7 @@ export function UploadPage() {
               {showLeft && <ul>{left.slice(0, 300).map((l, k) => <li key={k}><span>{base(l.file.path)}</span><small>{l.why}</small></li>)}</ul>}</section>
           )}
           <footer className="nx-up__go">
-            <p><b>{size(total)}</b><span>{full ? `Too much: ${size(plan.free)} is free` : `${size(plan.free)} free there, about ${lasts(total / LINK)} at 10 Mbit/s`}</span></p>
+            <p><b>{size(total)}</b><span>{full ? `Too much: ${size(plan.free)} is free` : `${size(plan.free)} free there. It takes ${total / LINK > 60 ? "about " : ""}${lasts(total / LINK)} at 10 Mbit/s`}</span></p>
             <Button variant="ghost" onClick={reset}>Cancel</Button>
             {locked ? <Button variant="primary" onClick={() => go("/lock")}>Unlock first</Button>
               : <Button variant="primary" disabled={full || total === 0 || [...onW, ...onD].some((x) => !x.title.trim())} onClick={go2}>{up.phase === "sending" ? "Add to the upload" : "Upload"}</Button>}

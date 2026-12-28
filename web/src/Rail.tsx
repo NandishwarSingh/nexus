@@ -46,7 +46,7 @@ function Tune({ item }: { item: Item }) {
   const on = now && playing;
   return (
     <button type="button" className="nx-tune" data-now={now || undefined} onClick={() => (now ? set({ playing: !playing }) : play(item.id))} aria-label={`${on ? "Pause" : "Play"} ${item.title} by ${item.by}`}>
-      <img src={item.img} alt="" loading="lazy" />
+      {item.img ? <img src={item.img} alt="" loading="lazy" /> : <i className="nx-tune__none"><I.Pulse size={20} /></i>}
       <span><b>{item.title}</b><small>{item.by}</small></span>
       {on ? <I.Pause size={20} /> : <I.Play size={20} filled />}
     </button>
@@ -85,7 +85,7 @@ export function Trials() {
       <header><h2 id="trials-h">New topics to try</h2></header>
       {trials.map((t) => (
         <div key={t.id}>
-          <a href={`#/t/${t.id}`}><img src={t.img} alt="" loading="lazy" /><span><b>{t.name}</b><small>{kept[t.id] === "keep" ? "Kept for a week." : kept[t.id] === "later" ? "Resting for 30 days." : t.trial}</small></span></a>
+          <a href={`#/t/${t.id}`}>{t.img && <img src={t.img} alt="" loading="lazy" />}<span><b>{t.name}</b><small>{kept[t.id] === "keep" ? "Kept for a week." : kept[t.id] === "later" ? "Resting for 30 days." : t.trial}</small></span></a>
           <p>{kept[t.id] ? <Button size="sm" variant="ghost" onClick={() => decide(t.id, undefined)}>Undo</Button>
             : <><Button size="sm" variant="secondary" onClick={() => decide(t.id, "keep")}>Keep</Button><Button size="sm" variant="ghost" onClick={() => decide(t.id, "later")}>Not now</Button></>}</p>
         </div>

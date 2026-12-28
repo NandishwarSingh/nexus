@@ -79,7 +79,7 @@ export function Tag({ item }: { item: Item }) {
   const word = item.slot === "surprise" ? "Surprise" : item.fresh === "kind" ? "New kind" : "New topic";
   return (
     <p className="nx-tag" data-slot={item.slot}>
-      <i /><b>{word}</b><span>{item.slot === "surprise" ? `because you like ${item.because}` : item.because}</span>
+      <i /><b>{word}</b>{item.because && <span>{item.slot === "surprise" ? `because you like ${item.because}` : item.because}</span>}
     </p>
   );
 }

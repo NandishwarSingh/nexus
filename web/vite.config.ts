@@ -11,7 +11,7 @@ function shell(): Plugin {
   return {
     name: "shell", apply: "build",
     closeBundle() {
-      const files = ["/", "/manifest.webmanifest", "/favicon.svg", ...readdirSync(`${out}/assets`).filter((f) => !/devanagari.*\.woff$|\.woff$/.test(f)).map((f) => `/assets/${f}`)];
+      const files = ["/", "/manifest.webmanifest", "/favicon.svg", "/icons/blank.svg", ...readdirSync(`${out}/assets`).filter((f) => !/devanagari.*\.woff$|\.woff$/.test(f)).map((f) => `/assets/${f}`)];
       const sw = readFileSync("src/sw.js", "utf8");
       const mark = createHash("sha256").update(files.join() + sw).digest("hex").slice(0, 12);
       writeFileSync(`${out}/.gitkeep`, "");

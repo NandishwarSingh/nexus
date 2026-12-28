@@ -1,5 +1,5 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
-import { Len, Mark, MoreMenu, SaveButton, Tag, Votes, isSound, open } from "./bits";
+import { Len, Mark, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, openly } from "./bits";
 import { type Item, ago, kindName, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
@@ -33,7 +33,7 @@ function usePreview() {
 
 function Preview({ item }: { item: Item }) {
   const [ready, setReady] = useState(false);
-  if (!item.yt) return <video className="nx-prev" data-ready={ready} src={item.src} autoPlay muted loop playsInline onPlaying={() => setReady(true)} />;
+  if (!item.yt) return <video className="nx-prev" data-ready={ready} src={item.src} crossOrigin={openly(item)} autoPlay muted loop playsInline onPlaying={() => setReady(true)} />;
   return (
     <iframe className="nx-prev" data-ready={ready} title="" tabIndex={-1} allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin"
       onLoad={() => window.setTimeout(() => setReady(true), 2600)}
@@ -162,9 +162,9 @@ export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: bo
     );
   }
   const read = item.kind === "article";
-  const watch = item.kind === "video" || item.kind === "film" || item.kind === "episode";
+  const watch = item.kind === "video" || item.kind === "film" || item.kind === "episode" || (item.kind === "post" && !!item.src);
   const listen = item.kind === "song" || isSound(item);
-  const said = item.kind === "post" && !!item.text && item.net !== "Reddit" && item.net !== "Lemmy";
+  const said = isSaid(item);
   // A post from a community that is only words has nothing else to show under its title.
   const words = item.kind === "post" && !said && !item.img;
   return (

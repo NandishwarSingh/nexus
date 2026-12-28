@@ -49,6 +49,7 @@ Rules for this file:
 - 2026-12-28: the feed comes only from what the owner said they like, in the sources file. The browser's history was used for a day and filled it with things nobody asked for, so it no longer decides anything.
 - 2026-12-28: a topic is no longer a list of channels to trust. Each source says what its titles must and must never be about, and everything is judged at the door. When in doubt it stays out: a feed with less in it beats one that annoys.
 - 2026-12-28: friends get a public address that only reads, before there is any chat. It's a separate server in the same program, so nothing personal is one forgotten check away.
+- 2026-12-28: Reddit is read through Apify, by the row. Reddit's own way in needs a key the owner doesn't have. Once a day for each community, the best of the week, and every run has a price it can't go over.
 
 ## Phases
 
@@ -71,7 +72,7 @@ The hub runs on the old laptop and the app opens over the private network: feed,
 
 A quality check now decides what gets into the feed, and friends can look at the feed and the map on a public address.
 
-What waits for the owner: writing the board's key (A6), signing in the AI subscription (H13), putting the app on the iPhone (B22) and switching the ad blocker on for the devices (D15). Most steps marked partial need days of use or a check that hasn't been done.
+What waits for the owner: writing the board's key (A6), signing in the AI subscription (H13) and putting the app on the iPhone (B22). Most steps marked partial need days of use or a check that hasn't been done.
 
 ## Phase A: The board opens a file
 
@@ -114,7 +115,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | B4 | Cards for shows, films and songs that live in another app | 20 titles open in the right place on the phone, and nothing copy-protected is stored | todo | web | |
 | B5 | First sources and favourites, kept in a file outside the repository | The file loads, an example with made-up entries is in the repo, and a check fails the build if the real one is ever added | done 2026-12-28: the file loads, deploy/sources.example.json has made-up topics, and CI fails if another one is added | hub | owner |
 | B23 | First interests from what was already watched and searched: YouTube, YouTube Music and Google searches in the browser's own history | Channels, artists and topics come out ranked with the count behind each, sensitive searches are dropped before anything is stored, and none of it is in the repository | done 2026-12-28: 65 interests with their counts, from the browser's own history. Sensitive searches were dropped before anything was stored, and none of it is in here | ranking, hub | |
-| B17 | Posts from Reddit, Mastodon and Bluesky through what they offer publicly, and links only for Instagram and X | Ten real accounts or communities run for 48 hours with no duplicates and inside each site's limits, and one that refuses us shows as failing and isn't retried in a loop | partial 2026-12-28: Bluesky, Mastodon and Lemmy work. Reddit's official API is built in and tested against a pretend server, with its own rules for posts at the door. No real post has come in yet: that needs a key from the owner's Reddit account, and the public archive is down | hub | |
+| B17 | Posts from Reddit, Mastodon and Bluesky through what they offer publicly, and links only for Instagram and X | Ten real accounts or communities run for 48 hours with no duplicates and inside each site's limits, and one that refuses us shows as failing and isn't retried in a loop | partial 2026-12-28: Bluesky, Mastodon and Lemmy work. Reddit comes through a reader on Apify, eight communities once a day with their pictures, videos and top comments, and has its own rules at the door. The 48 hours haven't been run yet | hub | |
 | B18 | Pictures from Wikimedia Commons and NASA | 200 pictures come in, each showing who made it and its licence, and none comes twice in different sizes | partial 2026-12-28: Commons pictures come in with their maker and licence, 37 so far | hub | |
 | B19 | Save any page for good from the share menu, with a Shortcut on the iPhone and a button in the laptop's browser | A shared page shows up within 10 seconds, still opens with its pictures when the original site is blocked, and is never replaced by the library's clean-up | todo | hub, web | |
 
@@ -186,7 +187,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | blocked: needs a local model, parked 2026-12-28 | search, hub | |
 | D9 | Find pictures by describing them | At least 30 of 40 plain descriptions bring the right picture in the first ten | todo | search, hub | |
 | D10 | Look after itself: weekly updates that are tested first, a message when something breaks, and a clean pause when the internet goes off | An update broken on purpose is rolled back by itself, a dead source or a full disk is reported within an hour, and a two-hour internet cut leaves no half-finished job and no false alarm | todo | hub, infra | |
-| D15 | Ad and tracker blocking for every device on the private network, with Pi-hole and encrypted lookups behind it | A list of 20 ad and tracker addresses is refused and 20 normal sites still open on the phone and the laptop, lookups don't leave the hub on the plain DNS port, and with the hub off the devices still have internet | partial 2026-12-28: Pi-hole runs on the hub with encrypted lookups. 18 of 20 ad addresses were refused, the other two are the companies' own home pages, and 20 of 20 normal sites open. No device uses it yet: with the hub off they would lose name lookups | infra, hub | |
+| D15 | Ad and tracker blocking for every device on the private network, with Pi-hole and encrypted lookups behind it | A list of 20 ad and tracker addresses is refused and 20 normal sites still open on the phone and the laptop, lookups don't leave the hub on the plain DNS port, and with the hub off the devices still have internet | partial 2026-12-28: Pi-hole runs on the hub with encrypted lookups. 18 of 20 ad addresses were refused, the other two are the companies' own home pages, and 20 of 20 normal sites open. The laptop and the phone use it since the evening of the same day. With the hub off they would lose name lookups, and that part isn't solved | infra, hub | |
 
 ## Phase E: Personal things, locked
 

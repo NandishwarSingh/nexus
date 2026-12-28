@@ -45,6 +45,8 @@ var chatter = []struct {
 	{regexp.MustCompile(`(?i)\b(?:(?:daily|weekly|monthly) (?:\w+ )?(?:discussion|thread|questions?|chat)|mega ?thread|mod(?:erator)? (?:post|applications?)|sub(?:reddit)? (?:rules|update)|survey|questionnaire|google form|wts|wtb|for sale|join (?:our|my|the) (?:discord|server|group|whatsapp|telegram))\b`), "It's a notice for the community", true},
 }
 
+var letters = regexp.MustCompile(`\p{L}`)
+
 // known is how many things a source needs before they can be compared with each other.
 const known = 5
 
@@ -107,6 +109,9 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 		}
 	}
 	if i.Net == "Reddit" {
+		if len(letters.FindAllString(i.Title, 3)) < 3 {
+			return out, "It doesn't say what it is"
+		}
 		loved := u.likes > 0 && float64(i.Likes) >= 2*u.likes
 		for _, r := range chatter {
 			if (r.hard || !loved) && r.is.MatchString(i.Title) {
@@ -121,7 +126,7 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 		}
 		return out, why
 	}
-	if i.Views > 0 || i.YT != "" {
+	if (i.Views > 0 || i.YT != "") && i.Net != "Reddit" {
 		v, l := float64(i.Views), float64(i.Likes)
 		if v < max(enoughViews, poor*u.expected(u.views, days)) {
 			return late("Few people watched it")

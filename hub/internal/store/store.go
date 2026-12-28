@@ -136,6 +136,7 @@ type Item struct {
 	Words     string
 	Kept      bool
 	Comments  []Comment
+	Said      int // how many comments are stored
 	ReadState string
 	// Why says in a sentence why it's here, and Path is the way to it on the map, as node ids with commas.
 	Why, Path string
@@ -176,11 +177,11 @@ func ID(parts ...string) string {
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(h[:8]))
 }
 
-const itemCols = `items.id, items.source, items.topic, items.kind, items.title, items.by, items.site, items.url, items.date, items.added, items.lede, items.body, items.img, items.w, items.h, items.img_state, items.yt, items.src, items.len, items.views, items.likes, items.net, items.who, items.at, items.av, items.credit, items.words, items.kept, items.read_state, items.why, items.path`
+const itemCols = `items.id, items.source, items.topic, items.kind, items.title, items.by, items.site, items.url, items.date, items.added, items.lede, items.body, items.img, items.w, items.h, items.img_state, items.yt, items.src, items.len, items.views, items.likes, items.net, items.who, items.at, items.av, items.credit, items.words, items.kept, items.read_state, items.why, items.path, (SELECT count(*) FROM comments WHERE item = items.id)`
 
 func scanItem(r interface{ Scan(...any) error }) (Item, error) {
 	var i Item
-	err := r.Scan(&i.ID, &i.Source, &i.Topic, &i.Kind, &i.Title, &i.By, &i.Site, &i.URL, &i.Date, &i.Added, &i.Lede, &i.Body, &i.Img, &i.W, &i.H, &i.ImgState, &i.YT, &i.Src, &i.Len, &i.Views, &i.Likes, &i.Net, &i.Who, &i.At, &i.Av, &i.Credit, &i.Words, &i.Kept, &i.ReadState, &i.Why, &i.Path)
+	err := r.Scan(&i.ID, &i.Source, &i.Topic, &i.Kind, &i.Title, &i.By, &i.Site, &i.URL, &i.Date, &i.Added, &i.Lede, &i.Body, &i.Img, &i.W, &i.H, &i.ImgState, &i.YT, &i.Src, &i.Len, &i.Views, &i.Likes, &i.Net, &i.Who, &i.At, &i.Av, &i.Credit, &i.Words, &i.Kept, &i.ReadState, &i.Why, &i.Path, &i.Said)
 	return i, err
 }
 

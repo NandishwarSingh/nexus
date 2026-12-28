@@ -21,8 +21,8 @@ type Fetcher struct {
 	DB     *store.DB
 	Log    *slog.Logger
 	Online func(ctx context.Context) bool
-	// Reddit is the key for Reddit, if the owner has one.
-	Reddit *Reddit
+	// Apify is the file with the key for Apify, for sites that turn programs away. Empty, there is none.
+	Apify string
 
 	mu    sync.Mutex
 	hosts map[string]time.Time
@@ -53,9 +53,6 @@ func (f *Fetcher) Run(ctx context.Context) {
 }
 
 func (f *Fetcher) round(ctx context.Context) {
-	if f.Reddit.fresh() {
-		_, _ = f.DB.ExecContext(ctx, `UPDATE sources SET next_at = 0, fails = 0, error = '' WHERE kind = 'reddit'`)
-	}
 	due, err := f.DB.Sources(ctx, `WHERE off = 0 AND next_at <= ? ORDER BY next_at LIMIT 60`, time.Now().Unix())
 	if err != nil || len(due) == 0 {
 		return

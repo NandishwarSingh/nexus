@@ -102,7 +102,7 @@ func sources(ctx context.Context, args []string) error {
 	if err := db.LoadSeed(ctx, args[0]); err != nil {
 		return err
 	}
-	f := &fetch.Fetcher{DB: db, Log: slog.New(slog.DiscardHandler), Reddit: &fetch.Reddit{File: os.Getenv("NEXUS_REDDIT")}}
+	f := &fetch.Fetcher{DB: db, Log: slog.New(slog.DiscardHandler), Apify: os.Getenv("NEXUS_APIFY")}
 	list, err := db.Sources(ctx, `ORDER BY kind, topic`)
 	if err != nil {
 		return err
@@ -152,7 +152,7 @@ func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
 //	NEXUS_GUESTS  address on this machine for visitors, 127.0.0.1:8485. Unset, there are none
 //	NEXUS_SHARE   the public address that leads there, such as https://home.tail1234.ts.net:8443
 //	NEXUS_BOARD   the serial port of the board that holds the key
-//	NEXUS_REDDIT  the file with the key for Reddit, see deploy/nexus-reddit
+//	NEXUS_APIFY   the file with the key for Apify, which reads Reddit
 //	NEXUS_CLAUDE  path of the claude program, for free questions
 //	NEXUS_SIGNIN  the command that signs it in, shown in the app
 func serve(ctx context.Context) error {
@@ -199,7 +199,7 @@ func serve(ctx context.Context) error {
 	if err := g.Reload(ctx); err != nil {
 		return err
 	}
-	f := &fetch.Fetcher{DB: db, Log: log, Online: hub.Online, Reddit: &fetch.Reddit{File: os.Getenv("NEXUS_REDDIT")}}
+	f := &fetch.Fetcher{DB: db, Log: log, Online: hub.Online, Apify: os.Getenv("NEXUS_APIFY")}
 	h := &hub.Hub{DB: db, Vault: v, Lib: lib, Graph: g, Fetch: f, Log: log, Pics: filepath.Join(data, "pics"), Backup: filepath.Join(data, "backup"), SignIn: os.Getenv("NEXUS_SIGNIN")}
 	if bin := os.Getenv("NEXUS_CLAUDE"); bin != "" {
 		limit, _ := strconv.Atoi(env("NEXUS_CLAUDE_CAP", "60"))

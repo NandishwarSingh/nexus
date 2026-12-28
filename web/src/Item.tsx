@@ -1,7 +1,7 @@
 import { Button, EmptyState, Skeleton, useToast } from "hosanna-ui";
 import { useEffect, useRef, useState } from "react";
 import { By } from "./Post";
-import { Len, Meta, MoreMenu, SaveButton, Tag, Votes, isSound, open, playable } from "./bits";
+import { Len, Meta, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, playable } from "./bits";
 import { type Whole, whole } from "./ask";
 import { type Item, byId, guest, topicOf } from "./data";
 import * as I from "./icons";
@@ -137,10 +137,10 @@ export function ItemPage({ id }: { id: string }) {
         {item.kind === "article" && item.img && (item.w ?? 900) >= 500 && <img className="nx-hero" src={item.img} alt="" />}
         {item.kind === "comic" && <img className="nx-comic" src={item.img} alt={item.title} />}
         {item.who && <By item={item} />}
-        <h1 className={item.who && item.text ? "nx-hidden" : undefined}>{item.title}</h1>
+        <h1 className={isSaid(item) ? "nx-hidden" : undefined}>{item.title}</h1>
         {!item.who && <Meta item={item} />}
-        {item.who && item.text && <div className="nx-read nx-read--post">{item.text.split("\n\n").map((p, k) => <p key={k}>{p}</p>)}</div>}
-        {item.kind === "post" && item.img && <img className="nx-comic" src={item.img} alt="" />}
+        {item.kind === "post" && item.text && <div className={isSaid(item) ? "nx-read nx-read--post" : "nx-read"}>{item.text.split("\n\n").map((p, k) => <p key={k}>{p}</p>)}</div>}
+        {item.kind === "post" && item.img && !item.src && <img className="nx-comic" src={item.img} alt="" />}
         <Tag item={item} />
         <div className="nx-item__bar">
           {item.lib ? <a className="nx-src" href={`#/work/${item.lib.work}`}><span className="nx-mark nx-mark--own"><I.Library size={20} /></span><span><b>Your library</b><small>your own copy</small></span></a> : (
@@ -150,8 +150,8 @@ export function ItemPage({ id }: { id: string }) {
           <span className="nx-item__acts"><Votes item={item} /><SaveButton item={item} text /><MoreMenu item={item} /></span>
         </div>
         <Trial item={item} />
-        {!item.text && item.lede && !item.who && <div className="nx-read"><p>{item.lede}</p></div>}
-        {item.text && !item.who && <div className="nx-read" data-kind={item.kind}>{item.text.split("\n\n").map((p, k) => <p key={k}>{p}</p>)}</div>}
+        {!item.text && item.lede && item.kind !== "post" && <div className="nx-read"><p>{item.lede}</p></div>}
+        {item.text && item.kind !== "post" && <div className="nx-read" data-kind={item.kind}>{item.text.split("\n\n").map((p, k) => <p key={k}>{p}</p>)}</div>}
         {(item.kind === "article" || item.kind === "post" || item.kind === "comic") && item.url && <p className="nx-rest"><a href={item.url} target="_blank" rel="noreferrer">{item.kind === "article" ? (item.text ? "Open it on" : "Read it on") : "See it on"} {item.site}<I.Out size={16} /></a></p>}
         {(item.credit || item.kind === "picture") && <p className="nx-credit">{item.credit}{item.kind === "picture" && item.credit && ". "}{item.kind === "picture" && "Scroll or pinch to zoom, drag to look around."}</p>}
         <Thread key={item.id} item={item} all={all} />

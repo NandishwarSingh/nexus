@@ -75,7 +75,7 @@ func Do(req *http.Request, max int64, header map[string]string) ([]byte, *http.R
 	if res.StatusCode == http.StatusNotModified {
 		return nil, res, nil
 	}
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
 		return nil, res, StatusError(res.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))

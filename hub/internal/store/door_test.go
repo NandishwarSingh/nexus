@@ -50,6 +50,7 @@ func TestWhatComesIn(t *testing.T) {
 		{"a question to a community", reddit("Which laptop should I buy? Please help", 90, 5), Source{}, sub, out, "It asks the others for help"},
 		{"a question a crowd liked", reddit("Can I return a boat I already sank?", 900, 5), Source{}, sub, in, ""},
 		{"asking for something else than help", reddit("Please water your plants", 90, 5), Source{}, sub, in, ""},
+		{"no words", reddit(". !", 900, 5), Source{}, sub, out, "It doesn't say what it is"},
 		{"a mood", reddit("Rant about the bus", 90, 5), Source{}, sub, out, "It's someone letting off steam"},
 		{"an insult, however many liked it", reddit("To the bastards on my bus", 5000, 5), Source{}, sub, out, "It's nasty about someone"},
 		{"a notice", reddit("Weekly discussion thread", 5000, 5), Source{}, sub, out, "It's a notice for the community"},

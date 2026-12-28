@@ -47,7 +47,7 @@ The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in f
 2. `deploy/deploy.sh HOST` builds here, copies one file over and starts it. If the new version doesn't answer, the old one comes back
 3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
 
-Reddit gives posts only to programs with a key. Make an app of the kind "script" at https://www.reddit.com/prefs/apps, set `NEXUS_REDDIT` as in the example and run `nexus-reddit` on the server. It tries the key, keeps it out of the process list and stores it where only the hub can read it. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
+Reddit turns programs away, so its posts come through [a reader on Apify](https://apify.com/dami_studio/reddit-scraper). Put an Apify key in a file only the hub can read and name it in `NEXUS_APIFY`, as in the example. Each community is read once a day, the 15 best posts of the week with their top comments, for about a cent. One read can never cost more than two. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
 
 A topic with `"private": true` is only ever shown to you. Visitors don't get its name, its posts or its pictures, and it can't have a place on the map.
 

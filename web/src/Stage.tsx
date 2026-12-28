@@ -1,6 +1,6 @@
 import { IconButton } from "hosanna-ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isSound } from "./bits";
+import { isSound, openly } from "./bits";
 import { whole } from "./ask";
 import { byId } from "./data";
 import * as I from "./icons";
@@ -137,7 +137,7 @@ function Own({ id }: { id: string }) {
   }
   if (failed) return <div className="nx-stage__fail"><p>This one doesn't play right now.</p>{it.url && <a href={it.url} target="_blank" rel="noreferrer">Open it on {it.site}</a>}</div>;
   return (
-    <video ref={ref} src={it.src} poster={it.img} controls playsInline className="nx-stage__frame" {...on}>
+    <video ref={ref} src={it.src} crossOrigin={openly(it)} poster={it.img} controls playsInline className="nx-stage__frame" {...on}>
       {(work?.subs ?? []).map((s) => { const [file, label] = s.split("|"); return <track key={file} kind="subtitles" src={`/art/${file}`} label={label} srcLang={label === "Hindi" ? "hi" : "en"} />; })}
     </video>
   );

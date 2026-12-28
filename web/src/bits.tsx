@@ -8,6 +8,10 @@ import { get, play, toggle, useStore, vote } from "./store";
 
 /** Has no picture that moves: radio, podcasts and your own songs. */
 export const isSound = (i: Item) => i.kind === "radio" || i.kind === "podcast" || (i.kind === "song" && !i.yt);
+/** A video that comes in pieces from another site only plays when the page asks for it openly. */
+export const openly = (i: Item) => (i.src?.includes(".m3u8") ? "anonymous" as const : undefined);
+/** A post that is all text, as on Mastodon: its title is only its first line. On Reddit the title is written apart. */
+export const isSaid = (i: Item) => i.kind === "post" && !!i.text && i.net !== "Reddit" && i.net !== "Lemmy";
 export const playable = (i: Item) => !!(i.yt || i.src) && i.kind !== "program" && i.kind !== "picture";
 export function open(i: Item) { if (playable(i)) play(i.id); go(`/item/${i.id}`); }
 

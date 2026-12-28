@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { Refused, api } from "./api";
+import { Refused, api, read } from "./api";
 import { type Boot, type Marks, type Vault, boot, byId, guest, learn, mix, topicOf } from "./data";
 
 export interface State extends Marks {
@@ -17,6 +17,8 @@ export interface State extends Marks {
   /** Asked to play, no sound yet. Podcasts and stations can take a few seconds. */
   starting: boolean;
   queue: string[];
+  /** It played to its end, and the next one waits a moment. */
+  ended: boolean;
   /** Changes when the hub's lists do, so pages that show them look again. */
   rev: number;
   /** What the line at the top of the feed needs. */
@@ -24,7 +26,7 @@ export interface State extends Marks {
 }
 let state: State = {
   phase: "loading", problem: "", away: false, at: "", votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {}, vault: { open: false, password: false, board: false }, claude: false,
-  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
+  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -93,10 +95,10 @@ export function show(id: string) {
 
 const without = <T,>(a: T[], x: T) => a.filter((y) => y !== x);
 /** Changes the screen at once and the hub after it. If the hub says no, the screen goes back. */
-function change(p: Partial<State>, back: Partial<State>, call: () => Promise<unknown>) {
+function change(p: Partial<State>, back: Partial<State>, call: () => Promise<unknown>, then: () => void = () => {}) {
   set(p);
   if (guest) return; // A visitor's taps last until they leave.
-  call().catch((e) => { set(back); fail(e); });
+  call().then(then, (e) => { set(back); fail(e); });
 }
 export function toggle(key: "saved" | "muted" | "followed", id: string) {
   const had = state[key].includes(id), before = state[key];
@@ -105,7 +107,9 @@ export function toggle(key: "saved" | "muted" | "followed", id: string) {
 }
 export function vote(id: string, v: "up" | "down" | undefined) {
   const before = state.votes;
-  change({ votes: { ...before, [id]: v } }, { votes: before }, () => (v ? api("PUT", `marks/${id}/${v}`) : api("DELETE", `marks/${id}/${before[id]}`)));
+  change({ votes: { ...before, [id]: v } }, { votes: before }, () => (v ? api("PUT", `marks/${id}/${v}`) : api("DELETE", `marks/${id}/${before[id]}`)),
+    // What you say about a song changes what plays after this one.
+    () => { const now = state.now; if (now && byId[id]?.kind === "song" && byId[now].kind === "song" && !after(now)) void line(now, true); });
 }
 export function decide(topic: string, k: "keep" | "later" | undefined) {
   const { kept, followed } = state;
@@ -130,26 +134,42 @@ function mixFrom(id: string) {
 let after: (id: string) => string[] | null = () => null;
 export const onAfter = (f: typeof after) => { after = f; };
 
+/** Something else follows these by itself. After a podcast or a station there is silence. */
+const goesOn = (id: string) => ["song", "video", "film", "episode", "short"].includes(byId[id].kind);
+/** What played since the app opened, so the line doesn't walk in circles. */
+const heard = new Set<string>();
+
+/** Asks the hub what comes after this one: its own choice, never YouTube's. */
+async function line(id: string, fresh = false) {
+  let ids: string[] = [];
+  try { ids = learn((await read<{ items: Boot["feed"]["items"] | null }>(`after/${id}?n=15`)).items); }
+  catch { if (byId[id].kind === "song") ids = mixFrom(id); }
+  if (state.now !== id) return;
+  const had = fresh ? [] : state.queue;
+  const got = ids.filter((x) => x !== id && !had.includes(x) && !heard.has(x) && state.votes[x] !== "down");
+  set({ queue: [...had, ...got] });
+}
+
 export function play(id: string) {
-  const it = byId[id];
-  const queue = state.queue[0] === id ? state.queue.slice(1) : after(id) ?? (it.kind === "song" ? mixFrom(id) : []);
-  set({ now: id, playing: true, starting: (it.kind === "podcast" || it.kind === "radio") && state.now !== id, queue });
+  const it = byId[id], own = after(id);
+  const queue = state.queue[0] === id ? state.queue.slice(1) : own ?? [];
+  heard.add(id);
+  set({ now: id, playing: true, ended: false, starting: (it.kind === "podcast" || it.kind === "radio") && state.now !== id, queue });
   see(id);
+  if (!own && goesOn(id) && queue.length < 4) void line(id);
 }
 export function next() {
   const [n] = state.queue;
-  if (n) play(n); else set({ playing: false });
+  if (n) play(n); else set({ playing: false, ended: true });
   return n;
 }
-/** Skipping a song sends the ones most like it to the back of the mix. */
-export function skipSong(id: string) {
-  const t = byId[id].topic;
-  const like = state.queue.filter((x) => byId[x].topic === t);
-  vote(id, "down");
-  set({ queue: [...state.queue.filter((x) => byId[x].topic !== t), ...like] });
-  next();
-  return like.length;
+/** A song goes straight on. After anything you watch there's a moment to say no. */
+export function over() {
+  const now = state.now && byId[state.now];
+  if (now && (now.kind === "song" || document.hidden)) next(); else set({ playing: false, ended: true });
 }
-export const stop = () => set({ now: null, playing: false, starting: false, queue: [] });
+/** It won't come back, and what sounds like it plays less. */
+export function skipSong(id: string) { vote(id, "down"); next(); }
+export const stop = () => set({ now: null, playing: false, starting: false, ended: false, queue: [] });
 
 export const topicName = (id: string) => topicOf(id).name;

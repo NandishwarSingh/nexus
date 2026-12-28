@@ -18,6 +18,7 @@ import (
 
 	"github.com/NandishwarSingh/nexus/hub/internal/graph"
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
+	"github.com/NandishwarSingh/nexus/hub/internal/vault"
 )
 
 // wellKnown are two addresses that answer day and night, with the names on their certificates.
@@ -51,6 +52,11 @@ func (h *Hub) Run(ctx context.Context) {
 			h.Log.Info("map: tied new things", "n", n)
 		}
 		h.ReadNew(ctx)
+		if n, err := h.FetchBookmarks(ctx, 12); err != nil && !errors.Is(err, vault.ErrLocked) {
+			h.Log.Warn("bookmarks", "err", err)
+		} else if n > 0 {
+			h.Log.Info("bookmarks: read pages", "n", n)
+		}
 		now := time.Now()
 		// The nightly work starts when the internet is back, and catches up later if the machine was off.
 		if last := h.DB.Meta(ctx, "night"); last != now.Format(time.DateOnly) && now.Hour()*60+now.Minute() >= 3*60+40 && Online(ctx) {
@@ -105,6 +111,9 @@ func (h *Hub) Night(ctx context.Context) {
 			err = nil
 		}
 		return errors.Join(err, h.Lib.Empty(ctx, time.Now()))
+	})
+	step("removed playlists", func(ctx context.Context) error {
+		return h.EmptyPlaylists(ctx, time.Now())
 	})
 	step("file check", func(ctx context.Context) error {
 		bad, err := h.Lib.Check(ctx, 20e9)

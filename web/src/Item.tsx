@@ -26,15 +26,15 @@ function Queue({ item }: { item: Item }) {
   const queue = useStore((s) => s.queue);
   const { toast } = useToast();
   return (
-    <aside className="nx-next" aria-label="Next in the mix">
-      <header><h2>Next in the mix</h2>
+    <aside className="nx-next" aria-label="Next songs">
+      <header><h2>Next</h2>
         <Button size="sm" variant="secondary" startIcon={<I.Next size={16} />} onClick={() => {
           const before = { queue: get().queue, now: get().now };
-          const n = skipSong(item.id);
-          toast({ title: `Skipped ${item.title}`, description: n ? `Moved ${n} like it to the end of the mix.` : undefined, action: { label: "Undo", onClick: () => { vote(item.id, undefined); set(before); } } });
+          skipSong(item.id);
+          toast({ title: `Skipped ${item.title}`, description: "It won't come back, and songs like it play less.", action: { label: "Undo", onClick: () => { vote(item.id, undefined); set(before); } } });
         }}>Skip this one</Button>
       </header>
-      {queue.length === 0 && <p className="nx-quiet">The mix ends here. There is a new one tomorrow.</p>}
+      {queue.length === 0 && <p className="nx-quiet">Looking for songs that go with this one.</p>}
       {queue.map((id) => <Row key={id} item={byId[id]} onOpen={() => { set({ queue: [id, ...get().queue.filter((x) => x !== id)] }); open(byId[id]); }} />)}
     </aside>
   );
@@ -43,9 +43,12 @@ function Queue({ item }: { item: Item }) {
 function UpNext({ item, near }: { item: Item; near: Item[] }) {
   const feed = useStore((s) => s.feed.ids);
   const queue = useStore((s) => s.queue);
-  const same = (item.lib && queue.length ? queue.slice(0, 12).map((id) => byId[id]) : near.slice(0, 4));
-  const rest = item.lib && queue.length ? [] : feed.map((id) => byId[id]).filter((i) => i && i.id !== item.id && !same.some((x) => x.id === i.id)).slice(0, 10 - same.length);
-  return <aside className="nx-next" aria-label="Next"><header><h2>Next</h2></header>{[...same, ...rest].map((i) => <Row key={i.id} item={i} />)}</aside>;
+  const active = useStore((s) => s.now === item.id);
+  // While it plays, this is the very line that follows.
+  const line = active && queue.length > 0;
+  const same = line ? queue.slice(0, 12).map((id) => byId[id]) : near.slice(0, 4);
+  const rest = line ? [] : feed.map((id) => byId[id]).filter((i) => i && i.id !== item.id && !same.some((x) => x.id === i.id)).slice(0, 10 - same.length);
+  return <aside className="nx-next" aria-label="Next"><header><h2>Next</h2></header>{[...same, ...rest].map((i) => <Row key={i.id} item={i} onOpen={line ? () => { set({ queue: [i.id, ...get().queue.filter((x) => x !== i.id)] }); open(i); } : undefined} />)}</aside>;
 }
 
 /** A picture you can zoom with the wheel or two fingers, and drag. */
@@ -119,7 +122,7 @@ export function ItemPage({ id }: { id: string }) {
   // When the mix moves on while this page is open, the page moves with it.
   const last = useRef(now);
   useEffect(() => {
-    if (last.current === id && now && now !== id && (byId[now].kind === "song" || byId[now].kind === "episode")) location.replace(`#/item/${now}`);
+    if (last.current === id && now && now !== id && byId[now].kind !== "radio") location.replace(`#/item/${now}`);
     last.current = now;
   }, [now, id]);
   if (!item && !gone) return <main className="nx-item" aria-label="Loading"><div className="nx-item__main"><Skeleton variant="rect" height="min(56vw, 460px)" /><Skeleton variant="text" lines={3} width="70%" style={{ marginTop: 18 }} /></div></main>;

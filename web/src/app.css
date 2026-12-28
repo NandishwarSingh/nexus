@@ -569,3 +569,116 @@ ul, ol { list-style: none; }
 .nx-share { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 10px 0; overflow-wrap: anywhere; }
 .nx-status > .nx-map__do { margin: 14px 0 18px; }
 .nx-door { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; align-items: center; } .nx-door > :is(span, small) { grid-column: 1; overflow-wrap: anywhere; } .nx-door > button { grid-area: 1 / 2 / 3 / 3; } .nx-door__n { color: inherit; opacity: 0.7; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- scroll -- */
+
+/* One thing over the whole screen. Dark in both themes, like a cinema. */
+.nx-reel { position: fixed; inset: var(--nx-top) 0 var(--nx-bottom) var(--nx-side); overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+.nx-reel::-webkit-scrollbar { display: none; }
+.nx-reel > section { position: relative; height: 100%; padding: 6px 0 18px; display: grid; justify-items: center; scroll-snap-align: start; scroll-snap-stop: always; }
+.nx-reel__live { position: absolute; left: 0; right: 0; height: 100%; padding: 6px 0 18px; display: grid; justify-items: center; pointer-events: none; opacity: 0; z-index: 1; }
+.nx-reel__live[data-on] { opacity: 1; transition: opacity 140ms; }
+.nx-reel__frame { position: relative; min-height: 0; height: 100%; aspect-ratio: 9 / 16; border-radius: var(--nx-r); background: #0c0b09; color: #f6f4ee; }
+.nx-reel__frame[data-wide] { aspect-ratio: auto; width: min(1040px, calc(100% - 250px)); }
+.nx-reel__frame > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: var(--nx-r); }
+.nx-reel__frame > img[data-fill] { object-fit: cover; }
+.nx-reel__frame[data-kind="comic"] > img { background: #fff; padding: 20px 14px 150px; }
+.nx-reel__live :is(video, .nx-reel__tube, iframe) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: var(--nx-r); background: #0c0b09; }
+.nx-reel__live [hidden] { display: none; }
+.nx-reel__live .nx-reel__frame { overflow: hidden; } .nx-reel__live .nx-reel__tube { inset: -64px 0; height: auto; } /* YouTube writes its own title along the top */
+.nx-reel__tap { position: absolute; inset: 0; z-index: 2; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* Dark behind the words only as far as they need it to be read. */
+.nx-reel__words { position: absolute; inset: auto 0 0; z-index: 3; padding: 74px 16px 18px; border-radius: 0 0 var(--nx-r) var(--nx-r); background: linear-gradient(to top, rgb(12 11 9 / 0.86), rgb(12 11 9 / 0.62) 55%, transparent); pointer-events: none; }
+.nx-reel__words :is(a, button) { pointer-events: auto; }
+.nx-reel__by { display: flex; align-items: center; gap: 10px; }
+.nx-reel__by :is(.nx-mark, .nx-mark img, .nx-face-img) { width: 34px; height: 34px; flex: none; }
+.nx-reel__by span { min-width: 0; line-height: 19px; } .nx-reel__by span > :is(a, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-reel__by a { font-size: 15px; font-weight: 620; } .nx-reel__by small { font-size: 14px; color: rgb(246 244 238 / 0.78); }
+.nx-reel__words h2 { margin-top: 8px; font-size: 16.5px; line-height: 23px; font-weight: 520; }
+.nx-reel__words h2 button { all: unset; cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.nx-reel__words h2[data-all] button { -webkit-line-clamp: 14; white-space: pre-line; }
+.nx-reel__words h2 button:focus-visible { outline: 2px solid #f6f4ee; outline-offset: 2px; }
+.nx-reel__words .nx-tag { color: rgb(246 244 238 / 0.78); } .nx-reel__words .nx-tag b { color: inherit; } .nx-reel__words .nx-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-reel__credit { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; color: rgb(246 244 238 / 0.7); }
+.nx-reel__acts { position: absolute; left: calc(100% + 14px); bottom: 0; z-index: 3; display: grid; gap: 6px; justify-items: center; color: var(--hos-fg); }
+.nx-reel__acts > :is(button, a, span) { display: grid; justify-items: center; align-content: center; gap: 3px; width: 60px; min-height: 58px; height: auto; padding: 5px 0; border: 0; border-radius: var(--nx-r); background: none; font-size: 13px !important; line-height: 16px !important; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 120ms, transform 120ms var(--nx-ease); }
+.nx-reel__acts > :is(button, a):hover { background: var(--hos-surface-active); }
+.nx-reel__acts > button:active { transform: scale(0.94); }
+.nx-reel__acts [data-like][aria-pressed="true"] svg { color: var(--hos-accent); }
+.nx-reel__acts > .nx-act svg { width: 26px; height: 26px; }
+.nx-reel__acts > .hos-icon-button { min-height: 40px; }
+.nx-reel__play, .nx-reel__wait { position: absolute; inset: 0; margin: auto; z-index: 2; pointer-events: none; }
+.nx-reel__play { display: grid; place-items: center; width: 74px; height: 74px; border-radius: 50%; background: rgb(12 11 9 / 0.66); animation: nx-in 140ms var(--nx-ease); }
+.nx-reel__wait { inset: auto 0 0; height: 2px; background: #f6f4ee; animation: nx-pulse 0.7s ease-in-out infinite alternate; }
+.nx-reel__fail { position: absolute; inset: 0 24px auto; top: 42%; z-index: 3; text-align: center; } .nx-reel__fail a { text-decoration: underline; text-underline-offset: 4px; }
+.nx-reel__end { align-self: center; display: grid; justify-items: center; gap: 14px; max-width: 34ch; text-align: center; color: var(--hos-fg-muted); }
+.nx-reel__over { position: fixed; inset: var(--nx-top) 0 var(--nx-bottom) var(--nx-side); z-index: 4; pointer-events: none; }
+.nx-reel__over > :is(button, span) { pointer-events: auto; }
+.nx-reel__pop { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 92px; height: 92px; color: #f6f4ee; opacity: 0; pointer-events: none !important; }
+.nx-reel__time { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--hos-surface-active); } .nx-reel__time b { display: block; height: 100%; background: var(--hos-fg); transform: scaleX(0); transform-origin: 0 0; transition: transform 250ms linear; }
+.nx-reel__sound { position: absolute; top: 16px; right: 24px; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 11px; border: 0; border-radius: var(--nx-r); background: var(--hos-surface-active); font-size: 14.5px !important; cursor: pointer; }
+.nx-reel__steps { position: absolute; right: 24px; top: 50%; display: grid; gap: 8px; transform: translateY(-50%); }
+.nx[data-page="scroll"] .nx-stage { display: none; }
+.nx-slot[data-tall] { aspect-ratio: 9 / 16; width: auto; height: calc(100vh - 220px); margin-inline: auto; }
+
+@media (max-width: 1000px) and (min-width: 760px) { .nx-reel__frame[data-wide] { width: calc(100% - 190px); } }
+@media (max-width: 759px) {
+  .nx[data-page="scroll"] .nx-top { display: none; }
+  .nx-reel, .nx-reel__over { inset: 0 0 var(--nx-bottom); }
+  .nx-reel { background: #0c0b09; }
+  .nx-reel > section, .nx-reel__live { padding: 0; }
+  .nx-reel__frame, .nx-reel__frame[data-wide] { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .nx-reel__frame > img, .nx-reel__live :is(video, .nx-reel__tube, iframe), .nx-reel__words { border-radius: 0; }
+  .nx-reel__frame > img[data-fill] { object-fit: contain; }
+  .nx-reel__words { padding: 80px 76px 16px 14px; }
+  .nx-reel__acts { left: auto; right: 6px; bottom: 12px; gap: 4px; color: #f6f4ee; } .nx-reel__acts > :is(button, a, span) { min-height: 54px; }
+  .nx-reel__acts > :is(button, a):hover { background: none; } .nx-reel__acts .hos-icon-button { color: inherit; }
+  .nx-reel__sound { top: calc(env(safe-area-inset-top) + 12px); right: 12px; background: rgb(12 11 9 / 0.66); color: #f6f4ee !important; }
+  .nx-reel__time { background: rgb(246 244 238 / 0.24); } .nx-reel__time b { background: #f6f4ee; }
+  .nx-reel__steps { display: none; } .nx-reel__end { color: #f6f4ee; }
+  .nx-slot[data-tall] { height: auto; aspect-ratio: 9 / 16; }
+}
+
+/* ------------------------------------------------ what follows, and packs -- */
+
+.nx-stage__lid { position: absolute; inset: 0 0 auto; height: 58px; border: 0; background: none; cursor: pointer; }
+.nx-stage__lid[data-paused] { bottom: 52px; height: auto; } /* where YouTube lists other videos while this one waits */
+.nx-then { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr); align-items: center; gap: 22px; padding: 24px; background: #0c0b09; color: #f6f4ee; animation: nx-in 180ms var(--nx-ease); }
+.nx-then__pic { position: relative; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: var(--nx-r); overflow: hidden; background: #24211b; cursor: pointer; } .nx-then__pic img { width: 100%; height: 100%; }
+.nx-then__pic > span { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #f1efe7; color: #1a1814; }
+.nx-then__pic > i { position: absolute; inset: auto 0 0; height: 4px; background: #f6f4ee; transform-origin: 0 0; animation: nx-fill 7s linear; } @keyframes nx-fill { from { transform: scaleX(0); } }
+.nx-then small { display: block; font-size: 14.5px; line-height: 20px; color: rgb(246 244 238 / 0.72); } .nx-then p { font-size: 18px; line-height: 24px; font-weight: 620; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.nx-then div > span, .nx-then > span { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .nx-then span > button { height: 36px; padding: 0 13px; border: 0; border-radius: var(--nx-r); background: rgb(246 244 238 / 0.14); font-size: 15px; cursor: pointer; } .nx-then span > button:first-child { background: #f1efe7; color: #1a1814; font-weight: 580; }
+.nx-stage[data-mode="mini"] .nx-then { grid-template-columns: minmax(0, 1fr); padding: 14px; } .nx-stage[data-mode="mini"] .nx-then__pic { display: none; } .nx-stage[data-mode="mini"] .nx-then p { font-size: 15.5px; line-height: 21px; -webkit-line-clamp: 2; }
+.nx-pack { margin-top: 10px; border: 1px solid var(--hos-border); border-radius: var(--nx-r); }
+.nx-pack__top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-radius: var(--nx-r); background: none; text-align: left; cursor: pointer; transition: background-color 120ms; } .nx-pack__top:hover { background: var(--hos-surface-hover); }
+.nx-pack__top b { font-size: 15px; font-weight: 580; } .nx-pack__top small { margin-left: 7px; font-size: 14.5px; color: var(--hos-fg-muted); } .nx-pack__top > svg { color: var(--hos-fg-muted); transition: transform 180ms var(--nx-ease); } .nx-pack[data-open] .nx-pack__top > svg:last-child { transform: rotate(180deg); }
+.nx-pack > div { padding: 2px 12px 8px; } .nx-pack .nx-tune b { font-size: 15px; line-height: 20px; font-weight: 580; display: block; } .nx-pack .nx-tune small { display: block; font-size: 14px; line-height: 19px; color: var(--hos-fg-muted); }
+@media (max-width: 759px) { .nx-then { gap: 12px; padding: 12px; grid-template-columns: 38% minmax(0, 1fr); } .nx-then p { font-size: 15.5px; line-height: 20px; -webkit-line-clamp: 2; } .nx-then div > span { margin-top: 8px; gap: 6px; } .nx-then span > button { height: 32px; padding: 0 9px; font-size: 14px; } .nx-then__pic > span { width: 40px; height: 40px; } }
+
+/* ------------------------------------------------------ searching elsewhere -- */
+
+.nx-share { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .nx-share > button, .nx-web__places > button { height: 34px; padding: 0 12px; border: 1px solid var(--hos-border); border-radius: var(--nx-r); background: none; font-size: 15px; cursor: pointer; transition: background-color 120ms; }
+.nx-share > button:hover, .nx-web__places > button:hover:not(:disabled) { background: var(--hos-surface-hover); } .nx-share > button[aria-pressed="true"], .nx-web__places > button[aria-pressed="true"] { border-color: transparent; background: var(--hos-fg); color: var(--hos-bg); font-weight: 560; }
+.nx-share > span { margin-left: 6px; font-size: 14.5px; color: var(--hos-fg-muted); } .nx-where { margin: 12px 0 4px; }
+.nx-web { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--hos-border); } .nx-web > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .nx-web > header h2 { font-size: 20px; line-height: 28px; font-weight: 640; } .nx-web .nx-quiet { font-size: 15px; }
+.nx-web__places { display: flex; gap: 6px; margin: 12px 0 6px; overflow-x: auto; scrollbar-width: none; } .nx-web__places > button { display: flex; flex: none; align-items: center; gap: 7px; } .nx-web__places > button:disabled { opacity: 0.45; cursor: default; }
+.nx-web__places small { min-width: 1ch; font-size: 13.5px; opacity: 0.7; font-variant-numeric: tabular-nums; } .nx-web__places small > i { display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: nx-wait 900ms ease-in-out infinite alternate; } @keyframes nx-wait { from { opacity: 0.2; } }
+.nx-web__place { animation: nx-in 200ms var(--nx-ease); } .nx-web__place > h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 0 2px; font-size: 16px; line-height: 24px; font-weight: 620; } .nx-web__place > h3 > button { border: 0; background: none; padding: 4px 0; font-size: 15px; font-weight: 450; color: var(--hos-fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.nx-hit { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 10px 0; } .nx-hit + .nx-hit { border-top: 1px solid var(--hos-border); }
+.nx-hit__pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: var(--nx-r); overflow: hidden; background: var(--hos-surface-active); color: var(--hos-fg-muted); cursor: pointer; } .nx-hit[data-square] .nx-hit__pic { width: 70px; aspect-ratio: 1; justify-self: end; } .nx-hit__pic img { width: 100%; height: 100%; }
+.nx-hit__pic > span { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgb(12 11 9 / 0.78); color: #f6f4ee; }
+.nx-hit h4 > button { padding: 0; border: 0; background: none; text-align: left; font-size: 16px; line-height: 22px; font-weight: 580; cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .nx-hit h4 > button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nx-hit__lede { margin-top: 3px; font-size: 14.5px; line-height: 21px; color: var(--hos-fg-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@media (max-width: 759px) { .nx-hit { grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; } .nx-hit > :nth-child(2) { grid-row: 1 / span 2; grid-column: 2; } .nx-hit > :last-child { grid-column: 2; justify-self: start; margin-top: 4px; } .nx-web__places { margin-inline: -16px; padding-inline: 16px; } }
+
+/* ------------------------------------------------------------ taste and goals -- */
+
+.nx-tag[data-slot="aim"] > i { background: var(--hos-accent); }
+.nx-taste > section { padding: 22px 0; border-top: 1px solid var(--hos-border); } .nx-taste > h1 + section { border-top: 0; padding-top: 8px; }
+.nx-taste section > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; } .nx-taste h2 { font-size: 20px; line-height: 28px; font-weight: 640; } .nx-taste header p { max-width: 62ch; margin-top: 2px; font-size: 15.5px; line-height: 23px; color: var(--hos-fg-muted); }
+.nx-taste .nx-share { margin-top: 14px; } .nx-taste__text { max-width: 66ch; margin-top: 12px; font-size: 17px; line-height: 27px; } .nx-taste__text + .nx-quiet { margin-top: 10px; font-size: 15px; }
+.nx-aims { margin: 10px 0 0; padding: 0; list-style: none; } .nx-aims li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 11px 0; border-bottom: 1px solid var(--hos-border); } .nx-aims li[data-off] b { color: var(--hos-fg-muted); }
+.nx-aims b, .nx-hunts b { display: block; font-size: 16px; line-height: 23px; font-weight: 580; } .nx-aims small, .nx-hunts small { display: block; font-size: 14.5px; line-height: 21px; color: var(--hos-fg-muted); }
+.nx-aims__add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
+.nx-hunts { margin: 8px 0 0; padding: 0; list-style: none; } .nx-hunts li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--hos-border); } .nx-hunts em { flex: none; font-style: normal; font-size: 14.5px; color: var(--hos-fg-muted); }

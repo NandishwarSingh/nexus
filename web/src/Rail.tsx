@@ -1,9 +1,9 @@
 import { Button, IconButton } from "hosanna-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { type Item, ago, byId, guest, headlines, mix, stations, topics } from "./data";
+import { ago, byId, guest, headlines, mix, stations, topics } from "./data";
 import * as I from "./icons";
-import { link } from "./Post";
-import { decide, play, set, useStore } from "./store";
+import { Tune, link } from "./Post";
+import { decide, play, useStore } from "./store";
 
 /** The space beside the feed. It scrolls along until its end is in view, then stays. */
 export function Rail({ children }: { children: ReactNode }) {
@@ -37,19 +37,6 @@ export function News() {
         <a key={i.id} className="nx-news__row" {...link(i)}><span><b>{i.title}</b><small>{i.site}{i.date && `, ${ago(i.date)}`}</small></span>{i.img && <img src={i.img} alt="" loading="lazy" />}</a>
       ))}
     </section>
-  );
-}
-
-function Tune({ item }: { item: Item }) {
-  const now = useStore((s) => s.now === item.id);
-  const playing = useStore((s) => s.playing);
-  const on = now && playing;
-  return (
-    <button type="button" className="nx-tune" data-now={now || undefined} onClick={() => (now ? set({ playing: !playing }) : play(item.id))} aria-label={`${on ? "Pause" : "Play"} ${item.title} by ${item.by}`}>
-      {item.img ? <img src={item.img} alt="" loading="lazy" /> : <i className="nx-tune__none"><I.Pulse size={20} /></i>}
-      <span><b>{item.title}</b><small>{item.by}</small></span>
-      {on ? <I.Pause size={20} /> : <I.Play size={20} filled />}
-    </button>
   );
 }
 

@@ -5,7 +5,7 @@ import { whole } from "./ask";
 import { byId } from "./data";
 import * as I from "./icons";
 import { shelf } from "./lib";
-import { get, next, set, stop, useStore } from "./store";
+import { get, next, over, play, set, stop, useStore } from "./store";
 
 /* One player for the whole app. It is never unmounted while something plays,
  * because moving an iframe in the page reloads it: it is laid over the empty slot
@@ -22,13 +22,13 @@ export function PlayerSlot({ id, feed = false }: { id: string; feed?: boolean })
     slot = mine; tell();
     return () => { if (slot === mine) { slot = null; tell(); } };
   }, [id, feed]);
-  return <div ref={ref} className="nx-slot" data-feed={feed || undefined} data-sound={isSound(byId[id]) || undefined} data-cover={byId[id].kind === "song" && !byId[id].yt ? true : undefined} />;
+  return <div ref={ref} className="nx-slot" data-feed={feed || undefined} data-sound={isSound(byId[id]) || undefined} data-cover={byId[id].kind === "song" && !byId[id].yt ? true : undefined} data-tall={byId[id].kind === "short" || undefined} />;
 }
 
-interface YTPlayer { loadVideoById(id: string): void; playVideo(): void; pauseVideo(): void; destroy(): void }
+interface YTPlayer { loadVideoById(id: string): void; seekTo(s: number, ahead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void }
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 let api: Promise<any> | null = null;
-function loadApi() {
+export function loadApi() {
   api ??= new Promise((res) => {
     if (window.YT?.Player) return res(window.YT);
     window.onYouTubeIframeAPIReady = () => res(window.YT);
@@ -42,6 +42,9 @@ function YouTube({ id }: { id: string }) {
   const player = useRef<YTPlayer | null>(null);
   const want = useRef(id);
   const [failed, setFailed] = useState(false);
+  // An iPhone starts nothing until its own player was touched once, so nothing may lie over it before that.
+  const [begun, setBegun] = useState(false);
+  const misses = useRef(0);
   const playing = useStore((s) => s.playing);
   useEffect(() => {
     let gone = false;
@@ -53,11 +56,12 @@ function YouTube({ id }: { id: string }) {
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: location.origin },
         events: {
           onStateChange: (e: { data: number }) => {
-            if (e.data === 1) set({ playing: true });
+            if (e.data === 1) { misses.current = 0; setBegun(true); set({ playing: true, ended: false }); }
             if (e.data === 2) set({ playing: false });
-            if (e.data === 0) next();
+            if (e.data === 0) over();
           },
-          onError: () => setFailed(true),
+          // One that can't be played here is skipped, unless they all fail.
+          onError: () => { const s = get(); if (++misses.current < 4 && s.queue.length && byId[s.now!]?.kind === "song") next(); else setFailed(true); },
         },
       });
     });
@@ -67,10 +71,15 @@ function YouTube({ id }: { id: string }) {
     if (want.current === id) return;
     want.current = id; setFailed(false); player.current?.loadVideoById?.(id);
   }, [id]);
+  const ended = useStore((s) => s.ended);
+  const wasOver = useRef(ended);
+  useEffect(() => { if (wasOver.current && !ended && want.current === id) { player.current?.seekTo?.(0, true); player.current?.playVideo?.(); } wasOver.current = ended; }, [ended, id]);
   useEffect(() => { playing ? player.current?.playVideo?.() : player.current?.pauseVideo?.(); }, [playing]);
   return (
     <>
       <div ref={box} className="nx-stage__frame" hidden={failed} />
+      {/* The title up there leads away to YouTube, and from there everything that follows is YouTube's. */}
+      {!failed && begun && <button type="button" className="nx-stage__lid" data-paused={!playing || undefined} tabIndex={-1} aria-hidden="true" onClick={() => set({ playing: !get().playing })} />}
       {failed && (
         <div className="nx-stage__fail">
           <p>YouTube won't play this one here.</p>
@@ -122,7 +131,7 @@ function Own({ id }: { id: string }) {
     navigator.mediaSession.setActionHandler("nexttrack", get().queue.length ? () => next() : null);
     return () => { navigator.mediaSession.metadata = null; };
   }, [id]);
-  const on = { onPlay: () => set({ playing: true }), onPlaying: () => set({ starting: false }), onEnded: () => next(), onError: () => { setFailed(true); set({ starting: false, playing: false }); },
+  const on = { onPlay: () => set({ playing: true }), onPlaying: () => set({ starting: false }), onEnded: () => over(), onError: () => { setFailed(true); set({ starting: false, playing: false }); },
     // A player that has just been replaced also says it paused. That isn't about the new one.
     onPause: () => { const m = ref.current; if (get().now === id && m?.isConnected && !m.ended) set({ playing: false }); } };
   const work = shelf?.works.find((w) => w.id === it.lib?.work)?.parts.find((p) => p.id === it.lib?.part);
@@ -143,13 +152,34 @@ function Own({ id }: { id: string }) {
   );
 }
 
+/** Covers the end of a video, where YouTube would show its own suggestions. */
+function Then() {
+  const now = useStore((s) => s.now)!, n = useStore((s) => s.queue[0]);
+  const [stay, setStay] = useState(false);
+  const it = n ? byId[n] : undefined;
+  useEffect(() => {
+    if (!n || stay) return;
+    const t = window.setTimeout(next, 7000);
+    return () => clearTimeout(t);
+  }, [n, stay]);
+  return (
+    <div className="nx-then">
+      {it ? (
+        <><button type="button" className="nx-then__pic" onClick={() => next()} aria-label={`Play ${it.title}`}>{it.img && <img src={it.img} alt="" />}<span><I.Play size={26} filled /></span>{!stay && <i />}</button>
+          <div><small>Next</small><p>{it.title}</p><small>{it.by}</small>
+            <span><button type="button" onClick={() => next()}>Play now</button>{!stay && <button type="button" onClick={() => setStay(true)}>Stay here</button>}<button type="button" onClick={() => play(now)}>Again</button></span></div></>
+      ) : <span><button type="button" onClick={() => play(now)}>Play it again</button></span>}
+    </div>
+  );
+}
+
 interface Place { top: number; left: number; width: number; height: number }
 
 export function Stage() {
   const now = useStore((s) => s.now);
   const playing = useStore((s) => s.playing);
   const queue = useStore((s) => s.queue);
-  const starting = useStore((s) => s.starting);
+  const starting = useStore((s) => s.starting), ended = useStore((s) => s.ended);
   const [rect, setRect] = useState<Place | null>(null);
   const [feed, setFeed] = useState(false);
 
@@ -194,12 +224,12 @@ export function Stage() {
   const it = byId[now];
   return (
     <section className="nx-stage" data-mode={mini ? "mini" : "docked"} data-feed={(feed && !mini) || undefined} data-kind={it.kind} data-sound={isSound(it) || undefined} style={mini ? undefined : rect!} aria-label="Player">
-      <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}</div>
+      <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}{ended && !isSound(it) && <Then />}</div>
       {mini && (
         <div className="nx-stage__bar">
           <a className="nx-stage__title" href={`#/item/${it.id}`}><strong>{it.title}</strong><span>{starting ? "Starting" : it.by}</span></a>
           <IconButton size="sm" variant="ghost" label={playing ? "Pause" : "Play"} icon={playing ? <I.Pause /> : <I.Play />} onClick={() => set({ playing: !playing })} />
-          {queue.length > 0 && <IconButton size="sm" variant="ghost" label="Next song" icon={<I.Next />} onClick={() => next()} />}
+          {queue.length > 0 && <IconButton size="sm" variant="ghost" label="Next" icon={<I.Next />} onClick={() => next()} />}
           <IconButton size="sm" variant="ghost" label="Close player" icon={<I.Close />} onClick={stop} />
         </div>
       )}

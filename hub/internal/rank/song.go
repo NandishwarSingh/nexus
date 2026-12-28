@@ -51,6 +51,9 @@ func NewSongs(around map[string][]string, who map[string][]string) *Songs {
 	return s
 }
 
+// Knows says whether anything is known about what's played around a song.
+func (s *Songs) Knows(id string) bool { return len(s.near[id]) > 0 }
+
 // Close says how alike two songs are, from 0 to 1.
 func (s *Songs) Close(a, b string) float64 {
 	if a == b {

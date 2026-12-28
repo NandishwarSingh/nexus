@@ -25,7 +25,8 @@ export function useVote(id: string) {
     const t = topicOf(byId[id].topic).name;
     toast({
       title: to === "up" ? "Liked" : "Skipped",
-      description: to === "up" ? `A little more ${t} from now on.` : `A little less ${t} from now on.`,
+      description: byId[id].kind === "song" ? (to === "up" ? "It comes back now and then, and songs like it come up more." : "It won't come back, and songs like it come up less.")
+        : to === "up" ? `A little more ${t} from now on.` : `A little less ${t} from now on.`,
       action: { label: "Undo", onClick: () => vote(id, before) }, duration: 5000,
     });
   };
@@ -80,7 +81,9 @@ export function MoreMenu({ item }: { item: Item }) {
 
 /** Says why a card is here. Liked things need no label. */
 export function Tag({ item }: { item: Item }) {
+  if (item.aim) return <p className="nx-tag" data-slot="aim"><i /><b>For your goal</b><span>{item.aim.help || item.aim.what}</span></p>;
   if (item.note) return <p className="nx-tag"><i /><b>{item.note}</b></p>;
+  if (item.fresh === "maker") return <p className="nx-tag" data-slot="new"><i /><b>New here</b><span>{item.why.startsWith("You like") ? item.why.replace(/\.$/, "") : `first time under ${topicOf(item.topic).name}`}</span></p>;
   if (item.slot === "like") return null;
   const word = item.slot === "surprise" ? "Surprise" : item.fresh === "kind" ? "New kind" : "New topic";
   return (

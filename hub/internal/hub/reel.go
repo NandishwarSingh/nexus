@@ -23,6 +23,7 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 	}
 	now := time.Now()
 	_, skip, off := h.past(ctx, line, now)
+	marks := h.marksNow(ctx)
 	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind IN ('picture', 'comic')) AND `+inReel+` AND `+ready+` AND img_state = 'ok' ORDER BY date DESC LIMIT 3000`, now.Add(-120*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
@@ -34,8 +35,10 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 		if skip[i.ID] || off[i.Topic] || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
 			continue
 		}
-		pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: time.Unix(i.Date, 0), Views: i.Views, Likes: i.Likes, Weight: t.Weight})
-		views[i.ID] = h.view(i, ts, false)
+		thing, v := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: time.Unix(i.Date, 0), Views: i.Views, Likes: i.Likes, Weight: t.Weight}, h.view(i, ts, false)
+		marks.onto(&v, &thing)
+		pool = append(pool, thing)
+		views[i.ID] = v
 	}
 	for _, v := range h.ownClips(ctx) {
 		if !skip[v.ID] {

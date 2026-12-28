@@ -2,9 +2,11 @@ package fetch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,30 +16,46 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
+// commonsAPI is the Commons API, separate so tests can point it at a local server.
+var commonsAPI = "https://commons.wikimedia.org/w/api.php"
+
+type commonsPage struct {
+	Title     string
+	Index     int
+	ImageInfo []struct {
+		Thumb         string `json:"thumburl"`
+		Page          string `json:"descriptionurl"`
+		Mime          string
+		Width, Height int
+		Timestamp     time.Time
+		Meta          map[string]struct{ Value any } `json:"extmetadata"`
+	}
+}
+
 // readCommons reads a category of Wikimedia Commons, newest first. The source's address is commons:Category name.
 func readCommons(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item, error) {
 	q := url.Values{"action": {"query"}, "format": {"json"}, "generator": {"categorymembers"}, "gcmtitle": {"Category:" + strings.TrimPrefix(s.URL, "commons:")}, "gcmtype": {"file"}, "gcmsort": {"timestamp"}, "gcmdir": {"desc"}, "gcmlimit": {"20"},
 		"prop": {"imageinfo"}, "iiprop": {"url|size|mime|extmetadata|timestamp"}, "iiurlwidth": {"1280"}}
 	var r struct {
 		Query struct {
-			Pages map[string]struct {
-				Title     string
-				ImageInfo []struct {
-					Thumb         string `json:"thumburl"`
-					Page          string `json:"descriptionurl"`
-					Mime          string
-					Width, Height int
-					Timestamp     time.Time
-					Meta          map[string]struct{ Value any } `json:"extmetadata"`
-				}
-			}
+			Pages map[string]commonsPage
 		}
 	}
-	if err := f.json(ctx, "https://commons.wikimedia.org/w/api.php?"+q.Encode(), &r); err != nil {
+	if err := f.json(ctx, commonsAPI+"?"+q.Encode(), &r); err != nil {
 		return nil, err
 	}
+	return commonsItems(r.Query.Pages), nil
+}
+
+// commonsItems turns the pages both Commons readers ask for into items.
+func commonsItems(pages map[string]commonsPage) []store.Item {
+	list := make([]commonsPage, 0, len(pages))
+	for _, p := range pages {
+		list = append(list, p)
+	}
+	slices.SortStableFunc(list, func(a, b commonsPage) int { return cmp.Compare(a.Index, b.Index) })
 	var out []store.Item
-	for _, p := range r.Query.Pages {
+	for _, p := range list {
 		if len(p.ImageInfo) == 0 {
 			continue
 		}
@@ -61,7 +79,7 @@ func readCommons(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item
 		}
 		out = append(out, store.Item{Kind: "picture", Title: Cut(name, 120), By: maker, Site: "Wikimedia Commons", URL: i.Page, Date: i.Timestamp.Unix(), Body: Cut(about, 1200), Lede: Cut(about, 300), Img: i.Thumb, W: i.Width, H: i.Height, Credit: maker + ", " + licence + ", from Wikimedia Commons"})
 	}
-	return out, nil
+	return out
 }
 
 func (f *Fetcher) parse(ctx context.Context, u string) (*gofeed.Feed, error) {

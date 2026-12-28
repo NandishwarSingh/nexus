@@ -242,6 +242,19 @@ func (h *Hub) learnSongs(ctx context.Context, most int) error {
 	return nil
 }
 
+// meet asks right away about a song that plays and wasn't asked about yet, so what follows fits it.
+func (h *Hub) meet(ctx context.Context, i store.Item) {
+	var one int
+	if h.Guest || i.YT == "" || h.DB.QueryRowContext(ctx, `SELECT 1 FROM alike_asked WHERE yt = ?`, i.YT).Scan(&one) == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := h.around(ctx, i.YT); err == nil {
+		h.forgetSongs()
+	}
+}
+
 func (h *Hub) forgetSongs() {
 	h.tunes.mu.Lock()
 	h.tunes.at = time.Time{}
@@ -365,13 +378,11 @@ func (h *Hub) moreSongs(ctx context.Context, only string, most int) (added int, 
 			continue
 		}
 		title, _ := tidy(f.from)
-		isNew, err := h.DB.Put(ctx, store.Item{Kind: "song", Topic: f.from.Topic, Title: f.Title, By: f.By, Site: "YouTube", URL: "https://youtube.com/watch?v=" + f.YT, YT: f.YT, Date: date.Unix(),
-			Img: "https://i.ytimg.com/vi/" + f.YT + "/hq720.jpg", W: 1280, H: 720, Views: f.Views, Likes: f.Likes, Len: f.Len, Why: foundWhy + title + "."})
-		if err != nil {
+		i := store.Item{Kind: "song", Topic: f.from.Topic, Title: f.Title, By: f.By, Site: "YouTube", URL: "https://youtube.com/watch?v=" + f.YT, YT: f.YT, Date: date.Unix(),
+			Img: "https://i.ytimg.com/vi/" + f.YT + "/hq720.jpg", W: 1280, H: 720, Views: f.Views, Likes: f.Likes, Len: f.Len}
+		i.ID = store.ID(store.Canonical(i.URL))
+		if err := h.bring(ctx, i, foundWhy+title+".", false); err != nil {
 			return added, err
-		}
-		if !isNew {
-			continue
 		}
 		if _, err := h.around(ctx, f.YT); err != nil {
 			h.Log.Info("songs: nothing around a new one", "err", err)
@@ -450,6 +461,7 @@ func inTurn(l []next, first View, n int, topics float64) []View {
 
 func (h *Hub) afterSong(ctx context.Context, i store.Item, n int) ([]View, error) {
 	now := time.Now()
+	h.meet(ctx, i)
 	st := h.songTaste(ctx, now)
 	h.tunes.mu.Lock()
 	near, _, err := h.closeness(ctx)
@@ -474,8 +486,12 @@ func (h *Hub) afterSong(ctx context.Context, i store.Item, n int) ([]View, error
 		if x.ID == i.ID || m.Votes[x.ID] == "down" || slices.Contains(m.Muted, x.Topic) || ts[x.Topic].Slot == "" || ts[x.Topic].Weight <= 0 || now.Unix()-st.last[x.ID] < 3*3600 {
 			continue
 		}
+		c := near.Close(i.ID, x.ID)
+		if !near.Knows(i.ID) && x.Topic == i.Topic {
+			c = max(c, 0.25)
+		}
 		s := math.Pow(rank.Score(rank.Thing{ID: x.ID, Kind: "song", Date: time.Unix(x.Date, 0).AddDate(0, 6, 0), Views: x.Views, Likes: x.Likes}, taste, now, r), 0.6)
-		l = append(l, next{h.view(x, ts, false), s * math.Exp(5*near.Close(i.ID, x.ID))})
+		l = append(l, next{h.view(x, ts, false), s * math.Exp(5*c)})
 	}
 	slices.SortFunc(l, func(a, b next) int { return int(math.Copysign(1, b.s-a.s)) })
 	l = slices.DeleteFunc(l, func(x next) bool {

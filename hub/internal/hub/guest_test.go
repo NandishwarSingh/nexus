@@ -152,6 +152,9 @@ func (c *critic) Opinion(_ context.Context, how, q string) (string, error) {
 	c.asked = append(c.asked, q)
 	return c.say, nil
 }
+func (c *critic) Think(ctx context.Context, how, q string) (string, error) {
+	return c.Opinion(ctx, how, q)
+}
 
 func TestTheReaderTurnsDullThingsAway(t *testing.T) {
 	s := open(t)

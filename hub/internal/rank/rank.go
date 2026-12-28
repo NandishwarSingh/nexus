@@ -29,6 +29,8 @@ type Thing struct {
 	Own bool
 	// Again is a song the owner likes, back for another time.
 	Again bool
+	// Aim is set when it helps with one of the owner's goals.
+	Aim bool
 	// Weight is how much of its topic was asked for, 0 counts as 1.
 	Weight float64
 }
@@ -39,8 +41,10 @@ type Taste struct {
 	Topic  map[string]float64
 	Source map[string]float64
 	Kind   map[string]float64
-	// Item is for songs, which are judged one by one and not by their topic.
+	// Item is for things that are judged one by one and not by their topic.
 	Item map[string]float64
+	// Aims is how many of every ten places should go to something that helps with a goal.
+	Aims int
 }
 
 func weight(m map[string]float64, k string) float64 {
@@ -104,8 +108,24 @@ type scored struct {
 	s float64
 }
 
+// aimed says whether a place is for a goal. They're spread evenly over the ten.
+func aimed(k, share int) bool { return (k%10+1)*share/10 > k%10*share/10 }
+
 // near is how many of a topic's best are looked at for one place.
 const near = 40
+
+// Few things help with a goal, so for those the whole topic is looked through.
+func depth(aim bool) int {
+	if aim {
+		return math.MaxInt
+	}
+	return near
+}
+
+type try struct {
+	slot string
+	aim  bool
+}
 
 // Mix picks n things. A slot that runs dry leaves its place empty: fewer cards, never more of something else.
 func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
@@ -148,23 +168,9 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	lastNew := ""
 	own, back := 0, false
 	slices.SortFunc(again, func(a, b scored) int { return cmp.Or(cmp.Compare(b.s, a.s), strings.Compare(a.ID, b.ID)) })
-	for k := range n {
-		if k%10 == 0 {
-			own, back = 0, false
-			clear(sources)
-			clear(kinds)
-		}
-		slot := Pattern[k%10]
-		// One of the four liked places in every ten is for a song that was liked before.
-		if slot == Like && k%10 > 0 && !back && len(again) > 0 && (len(out) == 0 || out[len(out)-1].Kind != "song") {
-			t := again[0].Thing
-			again, back = again[1:], true
-			out = append(out, t)
-			sources[t.Source]++
-			kinds[group(t.Kind)]++
-			continue
-		}
-		best, from, at := -1.0, "", -1
+	pick := func(slot string, aim bool) (from string, at int) {
+		best := -1.0
+		at = -1
 		for _, topic := range order[slot] {
 			list := by[slot][topic]
 			// Two new things in a row never come from the same field.
@@ -173,7 +179,10 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 			}
 			// The further a topic is behind its share, the harder it pulls.
 			pull := math.Exp(2 * (behind[slot][topic] + shares[slot][topic]))
-			for i, t := range list[:min(len(list), near)] {
+			for i, t := range list[:min(len(list), depth(aim))] {
+				if aim && !t.Aim {
+					continue
+				}
 				s := t.s * pull
 				if len(out) > 0 {
 					p := out[len(out)-1]
@@ -198,6 +207,36 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 				if s > best {
 					best, from, at = s, topic, i
 				}
+			}
+		}
+		return from, at
+	}
+	for k := range n {
+		if k%10 == 0 {
+			own, back = 0, false
+			clear(sources)
+			clear(kinds)
+		}
+		slot := Pattern[k%10]
+		// One of the four liked places in every ten is for a song that was liked before.
+		if slot == Like && k%10 > 0 && !back && len(again) > 0 && (len(out) == 0 || out[len(out)-1].Kind != "song") {
+			t := again[0].Thing
+			again, back = again[1:], true
+			out = append(out, t)
+			sources[t.Source]++
+			kinds[group(t.Kind)]++
+			continue
+		}
+		from, at := "", -1
+		// A place for a goal takes what helps from its own slot, then from any other, then whatever is there.
+		tries := []try{{slot, false}}
+		if aimed(k, taste.Aims) {
+			tries = []try{{slot, true}, {Like, true}, {Surprise, true}, {New, true}, {slot, false}}
+		}
+		for _, x := range tries {
+			if from, at = pick(x.slot, x.aim); at >= 0 {
+				slot = x.slot
+				break
 			}
 		}
 		if at < 0 {

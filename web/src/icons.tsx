@@ -43,6 +43,12 @@ export const File = make(<path d="M13.5 3.75H7a1 1 0 0 0-1 1v14.5a1 1 0 0 0 1 1h
 export const Folder = make(<path d="M3.75 6.5a.75.75 0 0 1 .75-.75h4.75l2 2.25h8.25c.4 0 .75.35.75.75v9.5a.75.75 0 0 1-.75.75h-15a.75.75 0 0 1-.75-.75z" />);
 export const Film = make(<path d="M4 5.75h16v12.5H4zM8 5.75v12.5M16 5.75v12.5M4 10h4M4 14h4M16 10h4M16 14h4" />);
 export const Pulse = make(<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4" />);
+export const Scroll = make(<><rect x="6.25" y="3.75" width="11.5" height="16.5" rx="1.25" /><path d="M10.4 9.1v5.8l4.4-2.9z" /></>);
+export const Sound = make(<path d="M4.5 9.5v5h3.25l4.5 3.75V5.75L7.75 9.5zM15.5 9a4.25 4.25 0 0 1 0 6M18 6.5a7.75 7.75 0 0 1 0 11" />);
+export const Hush = make(<path d="M4.5 9.5v5h3.25l4.5 3.75V5.75L7.75 9.5zM15.75 9.75l4.5 4.5M20.25 9.75l-4.5 4.5" />);
+export const Stack = make(<><rect x="4" y="9.5" width="16" height="10.5" rx="1" /><path d="M6.25 6.75h11.5M8.5 4h7" /></>);
+export const Chevron = make(<path d="m6.5 9.5 5.5 5.5 5.5-5.5" />);
+export const Aim = make(<><circle cx="12" cy="12" r="8.25" /><circle cx="12" cy="12" r="3.5" /></>);
 export const Check = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const Minus = make(<path d="M5 12h14" />);
 export const More = ({ size = 22 }: IconProps) => (

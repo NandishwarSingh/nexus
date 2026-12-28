@@ -204,7 +204,7 @@ func (h *Hub) roomForCopy(ctx context.Context) bool {
 func (h *Hub) dear(ctx context.Context, opened bool) (map[string]bool, error) {
 	keep := map[string]bool{}
 	err := h.Vault.With(func(db *sql.DB) error {
-		rows, err := db.QueryContext(ctx, `SELECT item FROM marks WHERE ? OR what IN ('up', 'save') UNION SELECT item FROM notes`, opened)
+		rows, err := db.QueryContext(ctx, `SELECT item FROM marks WHERE ? OR what IN ('up', 'save') UNION SELECT item FROM notes UNION SELECT ps.item FROM playlist_songs ps JOIN playlists p ON p.id = ps.list WHERE p.gone = 0`, opened)
 		if err != nil {
 			return err
 		}

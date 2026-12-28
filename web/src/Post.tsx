@@ -1,9 +1,10 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Len, Mark, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, openly } from "./bits";
-import { type Item, ago, kindName, topicOf } from "./data";
+import { type Item, ago, byId, kindName, learn, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
 import { play, set, show, useStore, vote } from "./store";
+import { read } from "./api";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -149,6 +150,34 @@ function Listen({ item }: { item: Item }) {
   );
 }
 
+/** One song or video on a line: a small picture, and a tap plays it. */
+export function Tune({ item, children }: { item: Item; children?: React.ReactNode }) {
+  const now = useStore((s) => s.now === item.id), playing = useStore((s) => s.playing);
+  return (
+    <button type="button" className="nx-tune" data-now={now || undefined} onClick={() => (now ? set({ playing: !playing }) : play(item.id))} aria-label={`${now && playing ? "Pause" : "Play"} ${item.title} by ${item.by}`}>
+      {item.img ? <img src={item.img} alt="" loading="lazy" /> : <span className="nx-tune__none"><I.Note size={20} /></span>}
+      <span><b>{item.title}</b><small>{children ?? [item.by, item.len].filter(Boolean).join(", ")}</small></span>
+      {now && playing ? <I.Pause size={18} /> : <I.Play size={18} filled />}
+    </button>
+  );
+}
+
+/** The rest of an album or a long project, behind the one card that stands for it. */
+function Pack({ item }: { item: Item }) {
+  const [on, setOn] = useState(false), [ids, setIds] = useState<string[] | null>(null), [problem, setProblem] = useState("");
+  const b = item.bundle!, what = item.kind === "song" ? "songs" : "videos";
+  const flip = () => {
+    setOn(!on);
+    if (!ids) read<{ items: Item[] | null }>(`bundles/${item.id}`).then((r) => setIds(learn(r.items).filter((i) => i !== item.id)), (e: Error) => setProblem(e.message));
+  };
+  return (
+    <div className="nx-pack" data-open={on || undefined}>
+      <button type="button" className="nx-pack__top" aria-expanded={on} onClick={flip}><I.Stack size={19} /><span><b>{b.n} {what}{b.name ? ` from ${b.name}` : ` by ${item.by}`}</b>{!!b.with && <small>with {b.with} {b.with === 1 ? "guest" : "guests"}</small>}</span><I.Chevron size={18} /></button>
+      {on && <div>{ids?.map((i) => <Tune key={i} item={byId[i]} />) ?? <p className="nx-quiet">{problem || "Opening"}</p>}</div>}
+    </div>
+  );
+}
+
 /** One thing in the feed. The same frame for every kind, so the eye only has to learn it once. */
 export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: boolean; count?: boolean; first?: boolean }) {
   const ref = useShown(item.id, count);
@@ -162,7 +191,7 @@ export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: bo
     );
   }
   const read = item.kind === "article";
-  const watch = item.kind === "video" || item.kind === "film" || item.kind === "episode" || (item.kind === "post" && !!item.src);
+  const watch = item.kind === "video" || item.kind === "film" || item.kind === "episode" || item.kind === "short" || (item.kind === "post" && !!item.src);
   const listen = item.kind === "song" || isSound(item);
   const said = isSaid(item);
   // A post from a community that is only words has nothing else to show under its title.
@@ -178,6 +207,7 @@ export function Post({ item, inTopic, count, first }: { item: Item; inTopic?: bo
         </div>
       )}
       {watch ? <Watch item={item} first={first} /> : !read && !listen && item.img && <Shot item={item} first={first} />}
+      {item.bundle && <Pack item={item} />}
       <Acts item={item} />
     </article>
   );

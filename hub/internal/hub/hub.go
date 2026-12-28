@@ -53,6 +53,8 @@ type Hub struct {
 	order []string
 	keep  shelf // only for visitors
 	tunes tunes
+	hits  hits
+	brain brain
 	// finding keeps two searches for new songs from running at once.
 	finding sync.Mutex
 }
@@ -101,6 +103,8 @@ type View struct {
 	Lib     *LibRef  `json:"lib,omitempty"`
 	// Bundle says that this one stands for several of the same maker.
 	Bundle *Bundle `json:"bundle,omitempty"`
+	// Aim says which of the owner's goals it helps with.
+	Aim *AimRef `json:"aim,omitempty"`
 }
 
 type LibRef struct {
@@ -323,6 +327,7 @@ func (h *Hub) taste(ctx context.Context) rank.Taste {
 	fill(t.Source, source)
 	fill(t.Kind, kind)
 	t.Item = h.songTaste(ctx, time.Now()).factors()
+	h.marksNow(ctx).into(&t)
 	return t
 }
 
@@ -415,7 +420,7 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	}
 	now := time.Now()
 	m, skip, off := h.past(ctx, line, now)
-	songs := h.songTaste(ctx, now)
+	songs, marks := h.songTaste(ctx, now), h.marksNow(ctx)
 	due := func(id string) bool { return songs.due[id] && !slices.Contains(line.ids, id) }
 	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind NOT IN ('article', 'post')) AND kind NOT IN ('radio', 'short') AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
 	if err != nil {
@@ -479,7 +484,7 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 			// Hand-picked things don't grow old, they take their turn.
 			d = now.Add(-5 * 24 * time.Hour)
 		}
-		pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes, Weight: t.Weight})
+		thing := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes, Weight: t.Weight}
 		v := h.view(i, ts, false)
 		v.Bundle = bundles[i.ID]
 		if v.Fresh == "" && fresh[i.Source.Int64] {
@@ -491,6 +496,8 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 				v.Note = "Close to " + title
 			}
 		}
+		marks.onto(&v, &thing)
+		pool = append(pool, thing)
 		views[i.ID] = v
 	}
 	for _, v := range h.ownForFeed(ctx, m.Seen) {

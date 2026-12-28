@@ -35,6 +35,8 @@ type Asker interface {
 	Ask(ctx context.Context, question, about string) (string, error)
 	// Opinion judges a list of things by the rules in how.
 	Opinion(ctx context.Context, how, about string) (string, error)
+	// Think does the same for a harder question, with more time and the better model.
+	Think(ctx context.Context, how, about string) (string, error)
 }
 
 /* -------------------------------------------------------------------- Claude -- */
@@ -98,15 +100,19 @@ func (c *Claude) Ask(ctx context.Context, question, about string) (string, error
 	if about != "" {
 		question = "This is about: " + about + "\n\n" + question
 	}
-	return c.say(ctx, manner, question, "--mcp-config", f.Name(), "--allowedTools", "mcp__nexus")
+	return c.say(ctx, "sonnet", manner, question, "--mcp-config", f.Name(), "--allowedTools", "mcp__nexus")
 }
 
 // Opinion asks without giving it anything to look things up with.
 func (c *Claude) Opinion(ctx context.Context, how, about string) (string, error) {
-	return c.say(ctx, how, about)
+	return c.say(ctx, "sonnet", how, about)
 }
 
-func (c *Claude) say(ctx context.Context, how, q string, more ...string) (string, error) {
+func (c *Claude) Think(ctx context.Context, how, about string) (string, error) {
+	return c.say(ctx, "opus", how, about)
+}
+
+func (c *Claude) say(ctx context.Context, model, how, q string, more ...string) (string, error) {
 	c.mu.Lock()
 	if d := time.Now().YearDay(); d != c.day {
 		c.day, c.used = d, 0
@@ -117,9 +123,10 @@ func (c *Claude) say(ctx context.Context, how, q string, more ...string) (string
 	}
 	c.used++
 	c.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// The better model takes its time, and a long list takes any of them more than two minutes.
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
-	cmd := c.command(ctx, append([]string{"-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", "sonnet", "--append-system-prompt", how}, more...)...)
+	cmd := c.command(ctx, append([]string{"-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model, "--append-system-prompt", how}, more...)...)
 	cmd.Stdin = strings.NewReader(q)
 	b, err := cmd.Output()
 	var r struct {

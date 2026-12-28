@@ -1,6 +1,7 @@
 import { Button, Dialog, EmptyState, Input, Skeleton, Switch, Tab, TabList, Tabs, Textarea, useTheme, useToast } from "hosanna-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, read } from "./api";
+import { Elsewhere } from "./Elsewhere";
 import { type Answer, ask, lookFor } from "./ask";
 import { open } from "./bits";
 import { type Item, ago, byId, guest, day, learn, learnLabels, size, topicOf } from "./data";
@@ -26,6 +27,7 @@ export function SearchPage({ q }: { q: string }) {
   const [text, setText] = useState(q);
   const [r, setR] = useState<Found | null>(null);
   const [problem, setProblem] = useState("");
+  const [wide, setWide] = useState(() => !guest && localStorage.getItem("nexus-search") !== "here");
   const feed = useStore((s) => s.feed.ids), claude = useStore((s) => s.claude);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -45,6 +47,7 @@ export function SearchPage({ q }: { q: string }) {
       <form className="nx-find" role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); if (text.trim()) go(`/search?q=${encodeURIComponent(text.trim())}`); }}>
         <Input size="lg" type="search" enterKeyHint="search" autoFocus={!q} value={text} onChange={(e) => setText(e.target.value)} placeholder="Search everything" aria-label="Search everything" startSlot={<I.Search size={20} />} />
       </form>
+      {q && !guest && <div className="nx-share nx-where" role="group" aria-label="Where to look">{([[true, "Everywhere"], [false, "Only here"]] as const).map(([v, name]) => <button key={name} type="button" aria-pressed={wide === v} onClick={() => { setWide(v); localStorage.setItem("nexus-search", v ? "wide" : "here"); }}>{name}</button>)}<span>{wide ? "Other sites see these words, not who asks" : "Nothing leaves the home lab"}</span></div>}
       {!q && <section className="nx-try"><h2>{guest ? "It looks through the feed and the map" : "It looks through your feed, your map, your library and inside your files"}</h2><p className="nx-quiet">Name two things and it finds how they hang together.</p>{names.map((t) => <a key={t} href={`#/search?q=${encodeURIComponent(t)}`}>{t}</a>)}</section>}
       {q && !r && (problem ? <EmptyState title="The search didn't work" description={problem} /> : <div role="status" aria-label="Searching">{[1, 2, 3].map((k) => <div key={k} className="nx-row"><Skeleton variant="rect" height={94} /><Skeleton variant="text" lines={2} /></div>)}</div>)}
       {r?.path && (
@@ -60,6 +63,7 @@ export function SearchPage({ q }: { q: string }) {
       {list("Close to it on the map", r?.near)}
       {none && <EmptyState title="Not here" description={`Nothing in Nexus matches "${q}" yet.`} />}
       {r && q.length <= 120 && <div className="nx-after"><LookFor key={q} about={q} />{claude && <Button size="sm" variant="ghost" onClick={() => go(`/talk?q=${encodeURIComponent(q)}`)}>Ask about it instead</Button>}</div>}
+      {q && wide && <Elsewhere key={q} q={q} />}
     </main>
   );
 }
@@ -149,7 +153,7 @@ export function YouPage({ tab }: { tab: string }) {
   const l = useList(vault.open && !away ? `lists/${at[0]}` : null, true);
   const end = useEnd(l.load);
   const more: [string, (p: I.IconProps) => React.ReactNode, string, string][] = [
-    ["/library", I.Library, "Library", "Your films, series, songs, files and chats"], ["/map", I.MapIcon, "Map", "How everything hangs together"], ["/lock", vault.open ? I.Unlock : I.Lock, vault.password ? (vault.open ? "Open" : "Locked") : "No master password yet", vault.password ? "Lock it, or change the password" : "Choose one, so everything personal is locked"],
+    ["/taste", I.Aim, "Your taste and goals", "Goal mode, and what it learned from your likes"], ["/talk", I.Talk, "Talk", "Ask it things, or tell it what you want more of"], ["/library", I.Library, "Library", "Your films, series, songs, files and chats"], ["/map", I.MapIcon, "Map", "How everything hangs together"], ["/lock", vault.open ? I.Unlock : I.Lock, vault.password ? (vault.open ? "Open" : "Locked") : "No master password yet", vault.password ? "Lock it, or change the password" : "Choose one, so everything personal is locked"],
     ["/claude", I.Talk, "Claude", "Signing in, and what it may read"], ["/status", I.Pulse, "How the home lab is doing", "Sources, space, last night and blocked ads"],
   ];
   return (

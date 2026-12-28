@@ -151,6 +151,10 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.bundleRoutes(on)
 	h.reelRoutes(on)
 	h.songRoutes(on)
+	h.findRoutes(on)
+	h.bookmarkRoutes(on)
+	h.playlistRoutes(on)
+	h.brainRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
 	}
@@ -708,6 +712,7 @@ func (h *Hub) mark(w http.ResponseWriter, r *http.Request, set bool) error {
 		if err == nil && (what == "up" || what == "seen") {
 			_, err = db.Exec(`UPDATE shown SET times = 0 WHERE item = ?`, item)
 		}
+		h.Wake()
 		return err
 	})
 }
@@ -799,7 +804,7 @@ func (h *Hub) AddLink(ctx context.Context, raw, topic string) (View, error) {
 	if !strings.HasPrefix(u, "https://") {
 		return View{}, bad("that isn't a link")
 	}
-	i := store.Item{URL: u, Kind: "article", Kept: true, Date: time.Now().Unix(), Why: "You added this yourself."}
+	i := store.Item{URL: u, Kind: "article", Kept: true, Date: time.Now().Unix(), Why: youAdded}
 	title, by, text, img, err := h.Fetch.Page(ctx, raw)
 	if err != nil {
 		return View{}, failure{http.StatusBadGateway, "That page couldn't be read: " + err.Error() + "."}
@@ -820,16 +825,7 @@ func (h *Hub) AddLink(ctx context.Context, raw, topic string) (View, error) {
 		return View{}, failure{http.StatusBadGateway, "That page has no title, so there's nothing to show."}
 	}
 	if topic == "" {
-		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM topics WHERE weight > 0 ORDER BY slot <> 'like', place LIMIT 1`).Scan(&topic)
-		if l, err := h.words(ctx, i.Title, "", 1); err == nil && len(l) == 1 {
-			topic = l[0].Topic
-		}
-		for _, n := range h.Graph.Named(i.Title + " " + text[:min(len(text), 2000)]) {
-			if n.Topic != "" && n.Topic != "-" {
-				topic = n.Topic
-				break
-			}
-		}
+		topic = h.fits(ctx, i.Title, text)
 	}
 	i.Topic = topic
 	if _, err := h.DB.Put(ctx, i); err != nil {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/NandishwarSingh/nexus/hub/internal/app"
+	"github.com/NandishwarSingh/nexus/hub/internal/board"
 	"github.com/NandishwarSingh/nexus/hub/internal/fetch"
 	"github.com/NandishwarSingh/nexus/hub/internal/graph"
 	"github.com/NandishwarSingh/nexus/hub/internal/hub"
@@ -42,14 +43,44 @@ func main() {
 		err = serve(ctx)
 	case "sources":
 		err = sources(ctx, os.Args[2:])
+	case "board":
+		err = askBoard(ctx, os.Args[2:])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: nexus serve | sources FILE")
+		fmt.Fprintln(os.Stderr, "usage: nexus serve | sources FILE | board hello PORT | board name SEED")
 		os.Exit(2)
 	}
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, "nexus:", err)
 		os.Exit(1)
 	}
+}
+
+// askBoard prints the name of the key on a board, or the name a seed's key will have.
+func askBoard(ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("say hello PORT or name SEED")
+	}
+	if args[0] == "name" {
+		b, err := os.ReadFile(args[1])
+		if err != nil {
+			return err
+		}
+		n, err := board.NameOfSeed(b)
+		if err != nil {
+			return err
+		}
+		fmt.Println(n)
+		return nil
+	}
+	i, err := (&board.Board{Port: args[1]}).Hello(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Println(i.Name)
+	if i.Test {
+		fmt.Fprintln(os.Stderr, "it holds the public test key, or runs the program for test vectors")
+	}
+	return nil
 }
 
 // sources reads every source in a file once, into a throwaway database, and says which ones answer.
@@ -117,6 +148,7 @@ func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
 //	NEXUS_OWNER   the tailnet login that may come in
 //	NEXUS_DENY    tailnet addresses that may not, separated by commas
 //	NEXUS_OPEN    1 turns the door off, only for work on the hub itself
+//	NEXUS_BOARD   the serial port of the board that holds the key
 //	NEXUS_CLAUDE  path of the claude program, for free questions
 //	NEXUS_SIGNIN  the command that signs it in, shown in the app
 func serve(ctx context.Context) error {
@@ -168,6 +200,10 @@ func serve(ctx context.Context) error {
 	if bin := os.Getenv("NEXUS_CLAUDE"); bin != "" {
 		limit, _ := strconv.Atoi(env("NEXUS_CLAUDE_CAP", "60"))
 		h.Asker = &hub.Claude{Bin: bin, Home: filepath.Join(data, "claude"), MCP: "http://" + listen + "/mcp", Token: door.Token, Cap: limit}
+	}
+	if p := os.Getenv("NEXUS_BOARD"); p != "" {
+		h.Board = &board.Board{Port: p}
+		go h.WatchBoard(ctx, 3*time.Second)
 	}
 	go f.Run(ctx)
 	go (&fetch.Pages{Fetcher: f, Dir: h.Pics, SeedDir: filepath.Join(filepath.Dir(seed), "pictures")}).Run(ctx)

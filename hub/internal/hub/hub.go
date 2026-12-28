@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/NandishwarSingh/nexus/hub/internal/board"
 	"github.com/NandishwarSingh/nexus/hub/internal/fetch"
 	"github.com/NandishwarSingh/nexus/hub/internal/graph"
 	"github.com/NandishwarSingh/nexus/hub/internal/library"
@@ -30,6 +31,8 @@ type Hub struct {
 	Lib   *library.Library
 	Graph *graph.Graph
 	Fetch *fetch.Fetcher
+	// Board is the serial port the key board is on. It may be nil.
+	Board *board.Board
 	Log   *slog.Logger
 	// Pics is where the copies of pictures lie, Backup where the nightly copies go.
 	Pics, Backup string
@@ -152,13 +155,17 @@ func (h *Hub) view(i store.Item, ts names, full bool) View {
 }
 
 func why(i store.Item, t store.Topic) string {
-	switch t.Slot {
-	case "news":
+	fresh := t.Name + " is new here"
+	if t.Because != "" {
+		fresh += ", " + t.Because
+	}
+	switch {
+	case t.Slot == "news":
 		return "This is today's news from " + i.Site + ". Everyone would see it, so it says nothing about you."
-	case "surprise":
+	case t.Slot == "surprise" && t.Because != "":
 		return "You like " + t.Because + ", and " + strings.ToLower(t.Name[:1]) + t.Name[1:] + " is one step away from that. It came from " + i.Site + "."
-	case "new":
-		return t.Name + " is new here, " + t.Because + ". It gets a few places a day until you say whether it stays."
+	case t.Slot == "new":
+		return fresh + ". It gets a few places a day until you say whether it stays."
 	}
 	return "You follow " + t.Name + ", and this came in from " + i.Site + "."
 }

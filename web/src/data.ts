@@ -27,7 +27,7 @@ export interface Item {
 export interface Topic { id: string; name: string; about: string; img: string; node: string; slot: string; because: string; trial?: string; sources: string[]; count: number }
 export interface Comment { who: string; text: string; up?: number }
 export interface Marks { votes: Record<string, "up" | "down" | undefined>; saved: string[]; seen: string[]; muted: string[]; followed: string[]; kept: Record<string, "keep" | "later" | undefined> }
-export interface Vault { open: boolean; password: boolean; board: boolean }
+export interface Vault { open: boolean; password: boolean; board: boolean; here?: boolean }
 export interface Boot {
   topics: Topic[]; headlines: Item[]; mix: Item[]; stations: Item[]; feed: { name: string; items: Item[] };
   marks: Marks; vault: Vault; claude: boolean; map: { nodes: number; links: number }; at: string;

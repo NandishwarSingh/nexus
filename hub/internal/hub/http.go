@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/NandishwarSingh/nexus/hub/internal/board"
 	"github.com/NandishwarSingh/nexus/hub/internal/graph"
 	"github.com/NandishwarSingh/nexus/hub/internal/library"
 	"github.com/NandishwarSingh/nexus/hub/internal/safehttp"
@@ -108,6 +109,8 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 				code = http.StatusForbidden
 			case errors.Is(err, vault.ErrShort), errors.Is(err, vault.ErrSet), errors.Is(err, library.ErrChecksum):
 				code = http.StatusBadRequest
+			case errors.Is(err, board.ErrAway), errors.Is(err, board.ErrSilent), errors.Is(err, board.ErrOther), errors.Is(err, board.ErrTest):
+				code = http.StatusConflict
 			case errors.Is(err, library.ErrOffset):
 				code = http.StatusConflict
 			case errors.Is(err, library.ErrFull):
@@ -131,6 +134,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.feedRoutes(on)
 	h.mapRoutes(on)
 	h.vaultRoutes(on)
+	h.boardRoutes(on)
 	h.libraryRoutes(on)
 	h.fileRoutes(on)
 	if tools != nil {
@@ -223,7 +227,10 @@ func (h *Hub) topicViews(ctx context.Context) ([]topicView, error) {
 			continue
 		}
 		if t.Slot == "new" {
-			v.Trial = "New, " + t.Because + "."
+			v.Trial = "New here."
+			if t.Because != "" {
+				v.Trial = "New, " + t.Because + "."
+			}
 		}
 		var id string
 		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM items WHERE topic = ? AND img_state = 'ok' AND w >= 300 ORDER BY kept DESC, date DESC LIMIT 1`, t.ID).Scan(&id)
@@ -264,7 +271,7 @@ func (h *Hub) feedRoutes(on route2) {
 			return err
 		}
 		nodes, links := h.Graph.Size()
-		return reply(w, map[string]any{"topics": ts, "marks": m, "headlines": news, "mix": songs, "stations": stations, "feed": map[string]any{"name": feed, "items": items}, "vault": h.Vault.State(),
+		return reply(w, map[string]any{"topics": ts, "marks": m, "headlines": news, "mix": songs, "stations": stations, "feed": map[string]any{"name": feed, "items": items}, "vault": h.Lock(),
 			"claude": h.Asker != nil && h.Asker.Ready(ctx), "map": map[string]int{"nodes": nodes, "links": links}, "at": time.Now().UTC().Format(time.RFC3339)})
 	})
 	on("GET /api/feed", func(w http.ResponseWriter, r *http.Request) error {
@@ -932,10 +939,10 @@ func (h *Hub) vaultRoutes(on route2) {
 			if err := guard.try(func() error { return f(context.WithoutCancel(r.Context()), b) }); err != nil {
 				return err
 			}
-			return reply(w, h.Vault.State())
+			return reply(w, h.Lock())
 		}
 	}
-	on("GET /api/vault", func(w http.ResponseWriter, r *http.Request) error { return reply(w, h.Vault.State()) })
+	on("GET /api/vault", func(w http.ResponseWriter, r *http.Request) error { return reply(w, h.Lock()) })
 	on("POST /api/vault/password", pass(func(ctx context.Context, b struct{ Password, Next string }) error {
 		if h.Vault.State().Password {
 			return h.Vault.ChangePassword(ctx, b.Password, b.Next)
@@ -949,13 +956,10 @@ func (h *Hub) vaultRoutes(on route2) {
 		if s := h.Vault.State(); !s.Password && !s.Board {
 			return bad("Choose a master password first, or nothing could open it again.")
 		}
-		if err := h.Vault.Lock(); err != nil {
+		if err := h.lockUp(); err != nil {
 			return err
 		}
-		h.mu.Lock()
-		h.lines, h.order = nil, nil
-		h.mu.Unlock()
-		return reply(w, h.Vault.State())
+		return reply(w, h.Lock())
 	})
 	on("GET /api/reads", func(w http.ResponseWriter, r *http.Request) error {
 		type look struct {

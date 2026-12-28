@@ -369,14 +369,34 @@ func (v *Vault) AddBoard(capsule, key []byte) error {
 		return err
 	}
 	w.Capsule = capsule
-	keep := v.head.Wraps[:0:0]
-	for _, x := range v.head.Wraps {
+	return v.setBoard(&w)
+}
+
+// DropBoard makes the board useless for this vault. The password still opens it.
+func (v *Vault) DropBoard() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.secret == nil {
+		return ErrLocked
+	}
+	if !v.has("password") {
+		return errors.New("choose a master password first")
+	}
+	return v.setBoard(nil)
+}
+
+func (v *Vault) setBoard(w *wrap) error {
+	old := v.head.Wraps
+	keep := old[:0:0]
+	for _, x := range old {
 		if x.Kind != "board" {
 			keep = append(keep, x)
 		}
 	}
-	old := v.head.Wraps
-	v.head.Wraps = append(keep, w)
+	if w != nil {
+		keep = append(keep, *w)
+	}
+	v.head.Wraps = keep
 	if err := v.save(); err != nil {
 		v.head.Wraps = old
 		return err

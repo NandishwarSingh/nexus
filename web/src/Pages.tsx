@@ -217,7 +217,7 @@ function Copy({ text }: { text: string }) {
 
 /* ---------------------------------------------------------------- status -- */
 
-interface Status { items: number; pictures: number; sources: number; failing: { title: string; error: string; fails: number; next: string }[]; nodes: number; links: number; free: number; library: number; night: string; copies: number; events: { at: string; what: string; text: string }[]; vault: { open: boolean; password: boolean; board: boolean }; claude: boolean; online: boolean; blocker?: { asked: number; blocked: number; lists: number } }
+interface Status { items: number; pictures: number; sources: number; failing: { title: string; error: string; fails: number; next: string }[]; nodes: number; links: number; free: number; library: number; night: string; copies: number; events: { at: string; what: string; text: string }[]; vault: { open: boolean; password: boolean; board: boolean; here?: boolean }; claude: boolean; online: boolean; blocker?: { asked: number; blocked: number; lists: number } }
 export function StatusPage() {
   const [s, setS] = useState<Status | null>(null);
   const [problem, setProblem] = useState("");
@@ -231,9 +231,9 @@ export function StatusPage() {
     ["Map", null, `${n(s.nodes)} names and ${n(s.links)} links`],
     ["Library", null, `${size(s.library)} used, ${size(s.free)} free`],
     ["Last night", s.night ? true : null, s.night ? `Done ${s.night}` : "It hasn't had its first night yet"],
-    ["Copies", s.copies > 0 ? true : null, s.copies ? `${s.copies} nightly copies on the home lab's own disk` : "The first one is made tonight"],
+    ["Copies", s.copies > 0 ? true : null, s.copies ? `${s.copies} nightly ${s.copies === 1 ? "copy" : "copies"} on the home lab's own disk` : "The first one is made tonight"],
     ["Lock", s.vault.password || s.vault.board, s.vault.password ? (s.vault.open ? "Open" : "Locked") : "No master password yet"],
-    ["Board", s.vault.board ? true : null, s.vault.board ? "Set up" : "Not set up yet"],
+    ["Board", s.vault.board ? !!s.vault.here : null, s.vault.board ? (s.vault.here ? "Plugged in, it opens everything" : "Not plugged in") : s.vault.here ? "Plugged in, not set up yet" : "Not set up yet"],
     ["Claude", s.claude ? true : null, s.claude ? "Signed in" : "Not signed in"],
     ["Ad blocker", s.blocker ? true : null, s.blocker ? `${n(s.blocker.blocked)} of ${n(s.blocker.asked)} lookups blocked today, ${n(s.blocker.lists)} names on the lists` : "Not answering"],
   ];

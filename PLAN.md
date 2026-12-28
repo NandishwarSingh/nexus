@@ -72,7 +72,7 @@ The hub runs on the old laptop and the app opens over the private network: feed,
 
 A quality check now decides what gets into the feed, and friends can look at the feed and the map on a public address.
 
-What waits for the owner: writing the board's key (A6), signing in the AI subscription (H13) and putting the app on the iPhone (B22). Most steps marked partial need days of use or a check that hasn't been done.
+What waits for the owner: writing the board's key (A6) and putting the app on the iPhone (B22). Most steps marked partial need days of use or a check that hasn't been done.
 
 ## Phase A: The board opens a file
 
@@ -248,7 +248,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| H13 | Connect the owner's AI subscription, signed in by the owner on the hub | It does 30 planning tasks and 50 questions with the right answers counted, stops at its nightly cap and when the plan's limit is near, sends no personal item, and the login shows up in no log, file or commit of ours | blocked: the owner has to sign in on the hub | mind, security | owner |
+| H13 | Connect the owner's AI subscription, signed in by the owner on the hub | It does 30 planning tasks and 50 questions with the right answers counted, stops at its nightly cap and when the plan's limit is near, sends no personal item, and the login shows up in no log, file or commit of ours | partial 2026-12-28: signed in by the owner on the hub, and it reads every new thing before it may show, 40 at a time and at most 60 questions a day. The 30 tasks and 50 questions haven't been run | mind, security | owner |
 | H1 | Pick the small model that does the thinking on the hub's 4 GB card | Three models get the same 30 planning tasks and 50 questions, with right answers, speed and memory written down, and what none of them can do is listed | dropped 2026-12-28: the thinking moved to the owner's AI subscription, see H13 | mind | |
 | H2 | Purposes and limits in plain words, written by the owner | They load from one file only the owner can change, and a goal that fits no purpose is refused | todo | mind | owner |
 | H3 | Goals it sets itself, from gaps in the map, guesses about the owner and its own bad numbers | In a week it comes up with at least five different ones, each with a reason, its evidence, a finish line and a limit on time, downloads and disk | todo | mind, graph | |

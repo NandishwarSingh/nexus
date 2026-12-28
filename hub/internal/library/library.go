@@ -561,7 +561,7 @@ func (l *Library) drop(ctx context.Context, seen map[string]int64) {
 			return
 		}
 	}
-	l.DB.Note(ctx, "library", fmt.Sprintf("Took in %d films, series and albums and %d files from the drop folder", len(s.Works), len(s.Docs)))
+	l.DB.Note(ctx, "library", "From the drop folder: "+tookIn(len(s.Works), "film, series or album", "films, series and albums")+" and "+tookIn(len(s.Docs), "file", "files"))
 	for _, x := range s.Left {
 		if x.Why == "System file" {
 			os.Remove(filepath.Join(root, x.File.Path))
@@ -839,4 +839,11 @@ func (l *Library) Known(ctx context.Context, s *Sorted) {
 		list = append(list, d)
 	}
 	s.Docs = list
+}
+
+func tookIn(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + more
 }

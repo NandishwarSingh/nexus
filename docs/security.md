@@ -20,13 +20,13 @@ Until a master password is chosen the wrapping key lies in `vault/setup.key` bes
 | Someone with | gets |
 |---|---|
 | the disk, or a copy of it | public things, films and songs, file sizes and dates, and which public items were saved (see below). Nothing else without the password. Tested: `TestNothingReadableOnDisk` and `TestPersonalFilesNeverLieOpenOnTheDisk` look for known text in every file |
-| the board alone | nothing to open. The key can probably be read out of its flash, see below |
-| the disk and the board | everything. The board has no PIN, so plugging it in is enough |
-| the laptop, running, with the board in it | everything. Take the board with you, or lock by hand |
-| the running hub, taken over while it's open | everything that is open, and the secret itself, from memory |
-| the running hub, taken over while it's locked | what is on the disk, and whatever the owner types or opens later |
-| the network | nothing. The hub listens on loopback and is reached through Tailscale over HTTPS, and it checks the owner's Tailscale login on every request |
-| another account or program on the hub itself | in, while it's open. The owner's login arrives as a header from Tailscale's own proxy, and a program on the same machine can write that header too. Don't share the hub with people you don't trust |
+| the board alone | nothing to open. The key can probably be read out of its flash, see below. Not tested |
+| the disk and the board | everything. The board has no PIN, so plugging it in is enough. Tested on the real board |
+| the laptop, running, with the board in it | everything. Take the board with you, or lock by hand. Tested: `TestTheBoardIsTheEverydayKey`, and on the real board |
+| the running hub, taken over while it's open | everything that is open, and the secret itself, from memory. Not tested |
+| the running hub, taken over while it's locked | what is on the disk, and whatever the owner types or opens later. Not tested |
+| the network | nothing. The hub listens on loopback and is reached through Tailscale over HTTPS, and it checks the owner's Tailscale login on every request. Tested: `TestWhoGetsIn` |
+| another account or program on the hub itself | in, while it's open. The owner's login arrives as a header from Tailscale's own proxy, and a program on the same machine can write that header too. Don't share the hub with people you don't trust. Not tested, it follows from the design |
 | another device in the same Tailscale network | nothing, if it's signed in as someone else or on the deny list. Tested from a denied server, with and without forged headers |
 | a web page open in the owner's browser | nothing. Requests from other sites are refused, and the policy lets pages run only our own scripts and YouTube's player. Tested: `TestAnotherSiteCantChangeAnything` |
 | an uploaded HTML file | nothing. It is shown in a sandbox without scripts. Tested: `TestAnUploadedPageCantRun` |

@@ -42,6 +42,10 @@ Rules for this file:
 - 2026-12-28: uploaded films, series and songs are never replaced, and they show up in the feed next to everything else.
 - 2026-12-28: uploaded documents and exported chats are locked like other personal things, but can be read over MCP while the vault is open. Each one has a switch and every read is logged. What an assistant reads leaves the house, and chats hold other people's words too, so the switch matters. This replaces the one-item-at-a-time rule for uploads. History, likes and notes stay out.
 - 2026-12-28: the whole thing gets built now, without waiting for each phase's gate. Gates that need weeks of use stay open until they have been met.
+- 2026-12-28: the board runs mlkem-native in C on a PicoRV32 after all, the fallback from the line above. It has reviewed code and tests behind it, it opens a key in 0.13 seconds, and the ready-made design would have been hard to trust.
+- 2026-12-28: no age plugin. Files are ordinary age files, and the key to them is wrapped once per way in, in a small file of our own. A plugin would have meant one trip to the board for every file.
+- 2026-12-28: signing in is done by the private network, which already knows who is asking. A passkey on top would protect against someone holding an unlocked phone, and the lock does that for personal things.
+- 2026-12-28: the ad blocker is not switched on for all devices by itself. When the hub is off, or its internet is, they couldn't look up names, so that's the owner's choice.
 
 ## Phases
 
@@ -60,7 +64,9 @@ A, B and C together are the first version. H doesn't wait for G.
 
 ## Where it stands on 2026-12-28
 
-Building has started: the hub, the feed, the library and the iPhone app first, because they are useful without the board.
+The hub runs on the old laptop and the app opens over the private network: feed, map, library with uploads, lock, assistant access, and an ad blocker beside it. The board works as the key on the real hardware, but its own key hasn't been written into it for good yet.
+
+What waits for the owner: choosing the master password (E4), writing the board's key (A6), signing in the AI subscription (H13), putting the app on the iPhone (B22) and switching the ad blocker on for the devices (D15). Most steps marked partial need days of use or a check that hasn't been done.
 
 ## Phase A: The board opens a file
 
@@ -70,24 +76,24 @@ The riskiest technical part, so it goes first. If it doesn't fit on the board, t
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| A1 | Repository layout and CI: hub, web, board and docs folders, build and tests on every push | CI passes on main, and a test broken on purpose makes it fail | todo | infra | |
-| A2 | Write down what the lock protects against and what it doesn't | docs/security.md lists each attacker (stolen disk, stolen board, both together, hub taken over with the board plugged in) with what they get, and every claim names its test or says untested | todo | security | |
-| A3 | Lock files in the age format, with the board as an age hardware plugin using ML-KEM-768 together with an ordinary elliptic curve key | A locked file opens with the standard age program and our plugin, the official ML-KEM vectors pass, and changing, swapping, dropping or cutting off any chunk is refused in tests | todo | security | |
+| A1 | Repository layout and CI: hub, web, board and docs folders, build and tests on every push | CI passes on main, and a test broken on purpose makes it fail | done 2026-12-28: CI is green on main at 6056057, and a map test broken on purpose on a side branch turned the web job red (run 52209608982) | infra | |
+| A2 | Write down what the lock protects against and what it doesn't | docs/security.md lists each attacker (stolen disk, stolen board, both together, hub taken over with the board plugged in) with what they get, and every claim names its test or says untested | done 2026-12-28: docs/security.md lists twelve kinds of attacker, and each one names its test or says it wasn't tested | security | |
+| A3 | Lock files in the age format, with the board as an age hardware plugin using ML-KEM-768 together with an ordinary elliptic curve key | A locked file opens with the standard age program and our plugin, the official ML-KEM vectors pass, and changing, swapping, dropping or cutting off any chunk is refused in tests | partial 2026-12-28: files are in the age format with its ML-KEM-768 and X25519 keys, and changed, cut or swapped ones are refused in tests. There is no age plugin (see Decisions), and opening one with the standard age program hasn't been tried | security | |
 
 ### A.2 On the board
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| A4 | Port the ready-made ML-KEM-768 design for this chip to the Mimas A7 Mini, without the signature, secure boot and DDR3 parts | It meets timing, the space used is written down, and every official decapsulation vector passes over USB on the real board | todo | board | |
-| A5 | Serial protocol between hub and board with lengths, checksums and timeouts | 10,000 random and broken frames don't hang the board, and pulling the cable in the middle of a request recovers after plugging it back in | todo | board | |
-| A6 | Where the board keeps its key, and how the key gets there once | No serial command returns the key, and docs/security.md records what came out when we tried to read it through the programming port, since that port shares the same USB cable | todo | board, security | |
+| A4 | Port the ready-made ML-KEM-768 design for this chip to the Mimas A7 Mini, without the signature, secure boot and DDR3 parts | It meets timing, the space used is written down, and every official decapsulation vector passes over USB on the real board | done 2026-12-28: built from the fallback, mlkem-native on a PicoRV32. Timing is met at 100 MHz with 1.4 ns to spare, it uses 1,214 lookup tables, 33.5 of 50 block RAMs and 4 DSPs, and all 35 official vectors pass on the real board | board | |
+| A5 | Serial protocol between hub and board with lengths, checksums and timeouts | 10,000 random and broken frames don't hang the board, and pulling the cable in the middle of a request recovers after plugging it back in | done 2026-12-28: 10,000 broken messages and 10 disconnects in the middle of an answer, and the board answered again each time. The disconnects were made in software on the USB port, not by hand | board | |
+| A6 | Where the board keeps its key, and how the key gets there once | No serial command returns the key, and docs/security.md records what came out when we tried to read it through the programming port, since that port shares the same USB cable | partial 2026-12-28: no message gives the key back, and board/scripts/seal.sh has put a fresh key into the real chip's memory. It hasn't been written to the flash, and reading it out through the programming port hasn't been tried | board, security | |
 
 ### A.3 Put together
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| A7 | Lock one file on the hub and open it with the board | Opens in under a second in 100 of 100 runs, and fails in 100 of 100 runs with the board unplugged or holding a different key | todo | security | |
-| A8 | Master password as the second way in, with guessing made slow by Argon2id | It opens the file with no board, one guess costs at least half a second and 256 MB on the hub, and after a password change the old one fails without encrypting the files again | todo | security | |
+| A7 | Lock one file on the hub and open it with the board | Opens in under a second in 100 of 100 runs, and fails in 100 of 100 runs with the board unplugged or holding a different key | done 2026-12-28: 100 of 100 opened in 0.13 seconds each. 100 of 100 changed capsules and 100 of 100 made for other keys gave nothing, and with the board disconnected it's refused | security | |
+| A8 | Master password as the second way in, with guessing made slow by Argon2id | It opens the file with no board, one guess costs at least half a second and 256 MB on the hub, and after a password change the old one fails without encrypting the files again | done 2026-12-28: opens with no board. One guess took 544 ms and 256 MB on the hub, and after a change the old password fails while the files stay as they are | security | |
 
 ## Phase B: A feed worth opening
 
@@ -97,38 +103,38 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| B1 | Database for items, sources and what was done with each item, with timestamped migrations | Migrations apply to an empty database and roll back cleanly, and the same item from two sources is stored once | todo | hub | |
-| B2 | Fetchers for RSS and Atom, podcasts, video channel feeds, GitHub releases and arXiv | 20 real sources run for 48 hours with no duplicates, unchanged feeds aren't downloaded again where the server supports it, and a dead source backs off and shows as failing | todo | hub | |
-| B3 | Article reader that turns a page into clean text and pictures | 30 pages from different sites are readable, and a test page full of scripts and trackers makes no request to anyone else | todo | hub, web | |
+| B1 | Database for items, sources and what was done with each item, with timestamped migrations | Migrations apply to an empty database and roll back cleanly, and the same item from two sources is stored once | done 2026-12-28: hub/internal/store tests go up, back to nothing and up again, and store one item for four ways of writing its address | hub | |
+| B2 | Fetchers for RSS and Atom, podcasts, video channel feeds, GitHub releases and arXiv | 20 real sources run for 48 hours with no duplicates, unchanged feeds aren't downloaded again where the server supports it, and a dead source backs off and shows as failing | partial 2026-12-28: 146 sources are running, but not for 48 hours yet. arXiv isn't in use | hub | |
+| B3 | Article reader that turns a page into clean text and pictures | 30 pages from different sites are readable, and a test page full of scripts and trackers makes no request to anyone else | partial 2026-12-28: articles are readable in the app and scripts are taken out. The 30-page check hasn't been done | hub, web | |
 | B4 | Cards for shows, films and songs that live in another app | 20 titles open in the right place on the phone, and nothing copy-protected is stored | todo | web | |
-| B5 | First sources and favourites, kept in a file outside the repository | The file loads, an example with made-up entries is in the repo, and a check fails the build if the real one is ever added | todo | hub | owner |
-| B23 | First interests from what was already watched and searched: YouTube, YouTube Music and Google searches in the browser's own history | Channels, artists and topics come out ranked with the count behind each, sensitive searches are dropped before anything is stored, and none of it is in the repository | todo | ranking, hub | |
-| B17 | Posts from Reddit, Mastodon and Bluesky through what they offer publicly, and links only for Instagram and X | Ten real accounts or communities run for 48 hours with no duplicates and inside each site's limits, and one that refuses us shows as failing and isn't retried in a loop | todo | hub | |
-| B18 | Pictures from Wikimedia Commons and NASA | 200 pictures come in, each showing who made it and its licence, and none comes twice in different sizes | todo | hub | |
+| B5 | First sources and favourites, kept in a file outside the repository | The file loads, an example with made-up entries is in the repo, and a check fails the build if the real one is ever added | done 2026-12-28: the file loads, deploy/sources.example.json has made-up topics, and CI fails if another one is added | hub | owner |
+| B23 | First interests from what was already watched and searched: YouTube, YouTube Music and Google searches in the browser's own history | Channels, artists and topics come out ranked with the count behind each, sensitive searches are dropped before anything is stored, and none of it is in the repository | done 2026-12-28: 65 interests with their counts, from the browser's own history. Sensitive searches were dropped before anything was stored, and none of it is in here | ranking, hub | |
+| B17 | Posts from Reddit, Mastodon and Bluesky through what they offer publicly, and links only for Instagram and X | Ten real accounts or communities run for 48 hours with no duplicates and inside each site's limits, and one that refuses us shows as failing and isn't retried in a loop | partial 2026-12-28: Bluesky, Mastodon and Lemmy work. Reddit refuses programs without a key (429) and backs off, and the public archive is down | hub | |
+| B18 | Pictures from Wikimedia Commons and NASA | 200 pictures come in, each showing who made it and its licence, and none comes twice in different sizes | partial 2026-12-28: Commons pictures come in with their maker and licence, 37 so far | hub | |
 | B19 | Save any page for good from the share menu, with a Shortcut on the iPhone and a button in the laptop's browser | A shared page shows up within 10 seconds, still opens with its pictures when the original site is blocked, and is never replaced by the library's clean-up | todo | hub, web | |
 
 ### B.2 Screens
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| B14 | A clickable mock of home, the item page, a topic page and the map, before any real screen is built | The owner has used it on the phone and the laptop, asked for changes and got them, and the agreed screens are in docs/ | todo | web | owner |
-| B6 | Sign-in with a passkey, reachable only on the private network | A device that was never paired is refused, too many wrong tries get a 429, and the port doesn't answer from the public internet | todo | hub, security | |
-| B7 | Home on phone and laptop: one column of posts with a picture on each, the same frame for articles, videos, songs, podcasts, pictures and posts, and news, songs, radio and new topics in the space beside it | 500 posts scroll at 60 fps on the phone, the side boxes move between posts where there is no space for them, and loading, empty, offline and failed all have a designed screen | todo | web | |
-| B20 | Videos play on home: a silent preview when a card is in the middle of the screen, tap to play, and a small player that stays while browsing | Previews start within a second on the phone and only one runs at a time, the small player survives moving between five screens, and videos that don't allow embedding open in their own app | todo | web | |
-| B21 | Songs on home: song cards in the feed, a row of songs, and an endless mix that starts from any song | A mix plays 20 songs in a row without a repeat and follows the 40/40/20 split, and a skipped song changes what comes next | todo | web, ranking | |
-| B15 | Item page: the player or article on top, what's next beside it, and a thread below with the owner's notes, comments saved from the source and why it was shown | One item of every type opens in under a second on the private network, a note and its replies survive a restart, and a saved comment with a script in it does nothing | todo | web, hub | |
-| B16 | A page for every topic, like a small community: follow, mute, and sort by best, new or top | Muting a topic takes it out of the next cards, the three orders give the right first ten on test data, and a new topic from B11 gets its page by itself | todo | web, ranking | |
-| B12 | Offline copies on phone and laptop | With the hub switched off the last 200 cards still open, and likes made offline arrive after it comes back | todo | web | |
-| B22 | An app for the iPhone's home screen: icon, full screen, no browser bars, and the last feed still there without a connection | Added from Safari it opens full screen on the real phone, starts with the hub switched off, and picks up a new version by itself within a day | todo | web | |
+| B14 | A clickable mock of home, the item page, a topic page and the map, before any real screen is built | The owner has used it on the phone and the laptop, asked for changes and got them, and the agreed screens are in docs/ | partial 2026-12-28: the owner used the mock and asked for changes, and the app follows it. The screens aren't in docs/ | web | owner |
+| B6 | Sign-in with a passkey, reachable only on the private network | A device that was never paired is refused, too many wrong tries get a 429, and the port doesn't answer from the public internet | done 2026-12-28: with the private network's own login and not a passkey (see Decisions). A machine on the deny list and another login get 403, wrong passwords get a wait after five, and the hub listens on loopback only | hub, security | |
+| B7 | Home on phone and laptop: one column of posts with a picture on each, the same frame for articles, videos, songs, podcasts, pictures and posts, and news, songs, radio and new topics in the space beside it | 500 posts scroll at 60 fps on the phone, the side boxes move between posts where there is no space for them, and loading, empty, offline and failed all have a designed screen | partial 2026-12-28: built for phone and laptop, light and dark. Scrolling speed hasn't been measured | web | |
+| B20 | Videos play on home: a silent preview when a card is in the middle of the screen, tap to play, and a small player that stays while browsing | Previews start within a second on the phone and only one runs at a time, the small player survives moving between five screens, and videos that don't allow embedding open in their own app | partial 2026-12-28: built. Not tried on the real phone | web | |
+| B21 | Songs on home: song cards in the feed, a row of songs, and an endless mix that starts from any song | A mix plays 20 songs in a row without a repeat and follows the 40/40/20 split, and a skipped song changes what comes next | partial 2026-12-28: songs in the feed, a row and a mix. The 20-song check hasn't been done | web, ranking | |
+| B15 | Item page: the player or article on top, what's next beside it, and a thread below with the owner's notes, comments saved from the source and why it was shown | One item of every type opens in under a second on the private network, a note and its replies survive a restart, and a saved comment with a script in it does nothing | partial 2026-12-28: built for every type. Opening times haven't been measured | web, hub | |
+| B16 | A page for every topic, like a small community: follow, mute, and sort by best, new or top | Muting a topic takes it out of the next cards, the three orders give the right first ten on test data, and a new topic from B11 gets its page by itself | partial 2026-12-28: built. The three orders have no test | web, ranking | |
+| B12 | Offline copies on phone and laptop | With the hub switched off the last 200 cards still open, and likes made offline arrive after it comes back | partial 2026-12-28: with the hub switched off the last feed opens with all its pictures. Likes made offline are not kept, and the app says so | web | |
+| B22 | An app for the iPhone's home screen: icon, full screen, no browser bars, and the last feed still there without a connection | Added from Safari it opens full screen on the real phone, starts with the hub switched off, and picks up a new version by itself within a day | partial 2026-12-28: opens with the hub off in Chrome at phone size. Not tried on a real iPhone | web | |
 
 ### B.3 What it shows
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| B8 | Like, skip, save and finished, each with undo | Each one changes the next cards, undo puts them back, and all of it survives a restart of the hub | todo | hub, web | |
-| B9 | The 40/40/20 mix | In 1,000 simulated cards every ten hold 4, 4 and 2, and with one pool empty it shows fewer cards and doesn't fill up from another | todo | ranking | |
-| B10 | Close surprises with a "because you like" line | In a sample of 50, each one has a real stored link to something liked and none was shown before | todo | ranking | |
-| B11 | New niches and content types, one new thing at a time: a new niche in a familiar format, or a new format on a familiar topic | Never two in a row from the same field, "keep" gives the niche a week in the feed before it stays or goes, and "not now" keeps it away for 30 days | todo | ranking | |
+| B8 | Like, skip, save and finished, each with undo | Each one changes the next cards, undo puts them back, and all of it survives a restart of the hub | partial 2026-12-28: all four work with undo and survive locking and a restart | hub, web | |
+| B9 | The 40/40/20 mix | In 1,000 simulated cards every ten hold 4, 4 and 2, and with one pool empty it shows fewer cards and doesn't fill up from another | done 2026-12-28: rank tests hold 4, 4 and 2 in every ten, and with an empty pool there are fewer cards | ranking | |
+| B10 | Close surprises with a "because you like" line | In a sample of 50, each one has a real stored link to something liked and none was shown before | partial 2026-12-28: every surprise names the liked thing it comes from. The sample of 50 hasn't been checked | ranking | |
+| B11 | New niches and content types, one new thing at a time: a new niche in a familiar format, or a new format on a familiar topic | Never two in a row from the same field, "keep" gives the niche a week in the feed before it stays or goes, and "not now" keeps it away for 30 days | partial 2026-12-28: trials with keep and not now work. The week and the 30 days haven't passed | ranking | |
 | B13 | One week of real use | Seven days of opens, likes and skips are recorded and compared with the gate | todo | ranking | owner |
 
 ## Phase C: The map
@@ -137,18 +143,18 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| C1 | People, works, topics, places and groups, and the links between them, filled from open data like Wikidata and MusicBrainz | Every link has a source and a date, and a query for links without one returns nothing | todo | graph | |
+| C1 | People, works, topics, places and groups, and the links between them, filled from open data like Wikidata and MusicBrainz | Every link has a source and a date, and a query for links without one returns nothing | partial 2026-12-28: links need a source, or they are refused. Filled from the owner's file and names found in items, not from MusicBrainz | graph | |
 | C2 | Match names in articles and videos to the right person or thing | At least 90% right on 200 mentions checked by hand, and unsure ones are left unlinked | todo | graph | |
-| C3 | Tap anything and see everything connected to it | Opens in under 300 ms on the phone with 100,000 links stored | todo | graph, web | |
-| C4 | Find how two things are connected | The shortest path comes back with its evidence in under a second on 100,000 links, and it says so when there isn't one | todo | graph | |
-| C5 | A map you can move around in on a phone | A busy topic shows at most 40 names with a way to see more, labels don't overlap, and it pans at 60 fps | todo | web | |
+| C3 | Tap anything and see everything connected to it | Opens in under 300 ms on the phone with 100,000 links stored | partial 2026-12-28: built. Not measured on the phone | graph, web | |
+| C4 | Find how two things are connected | The shortest path comes back with its evidence in under a second on 100,000 links, and it says so when there isn't one | done 2026-12-28: a test finds paths with their links on 100,000 links, and says so when there is none | graph | |
+| C5 | A map you can move around in on a phone | A busy topic shows at most 40 names with a way to see more, labels don't overlap, and it pans at 60 fps | partial 2026-12-28: tests keep labels apart and names in place. Speed hasn't been measured | web | |
 | C7 | Pick close surprises from the map | Over two weeks the share liked is at least as good as in B13 | todo | ranking, graph | |
 
 ### C.2 Search that uses the map
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| C6 | Search over everything by words, with other spellings, both languages and related words added to each item overnight | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | todo | hub | |
+| C6 | Search over everything by words, with other spellings, both languages and related words added to each item overnight | For 50 questions written beforehand the right item is in the first five at least 40 times, in under 300 ms | partial 2026-12-28: words in any language work. The 50 questions haven't been written | hub | |
 | C8 | 100 real questions with their right answers, a third of them needing two links or more | They are written before the search they test, and the score of C6 on each kind is recorded | todo | search | owner |
 | C9 | Read the question first: who, what, when, which language, and whether the map is needed at all | The right route is picked for at least 85 of the 100, and simple questions take no longer than with C6 alone | todo | search | |
 | C10 | Start from the best hits and let importance spread through the links (personalised PageRank), so things reached from several sides rise | On the questions needing two links or more, the right item is in the first five at least 15 points more often than with C6, in under a second on 100,000 links | todo | search, graph | |
@@ -162,19 +168,19 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 |---|---|---|---|---|---|
 | D1 | Media storage that keeps each file once | The same file from three sources takes the space of one, and a damaged file is noticed and fetched again | todo | hub | |
 | D2 | Download queue using yt-dlp and plain downloads, only for sources marked as allowed | A source without the mark is refused, the daily limit and quiet hours hold, and a restart carries on where it stopped | todo | hub | |
-| D3 | Player for stored video, music and podcasts that remembers the position and keeps music going with the phone locked | 10 minutes of 1080p play over an 11 Mbit/s link without a stall, jumping takes under 2 seconds, and three songs in a row play on a locked iPhone, or it is written down that this needs a real app | todo | web | |
-| D4 | Live radio and live streams as cards | Ten stations start within 3 seconds, and one that has ended says so | todo | web, hub | |
+| D3 | Player for stored video, music and podcasts that remembers the position and keeps music going with the phone locked | 10 minutes of 1080p play over an 11 Mbit/s link without a stall, jumping takes under 2 seconds, and three songs in a row play on a locked iPhone, or it is written down that this needs a real app | partial 2026-12-28: films and songs play, jump and go on while moving around the app. Not tried on a locked iPhone | web | |
+| D4 | Live radio and live streams as cards | Ten stations start within 3 seconds, and one that has ended says so | partial 2026-12-28: three stations play | web, hub | |
 | D5 | Score how likely each download is to be watched | Replayed on the recorded history, it keeps more of what was later opened than simply keeping the newest | todo | ranking | |
 | D6 | Replace the lowest scores when a type reaches its limit, through a 30-day bin | Filling the limit in a test never removes anything liked, and an item restored on day 29 plays | todo | hub | |
-| D7 | Drop folder for films and songs the owner already has | A dropped file shows up in the library within a minute with its title, and is never replaced | todo | hub | |
-| D11 | Upload a whole folder of films, series and songs from the browser, on the laptop or the phone | A 5 GB folder arrives with matching checksums after the connection is cut twice, it says how long it will take and refuses what doesn't fit, and one file at a time works on the phone | todo | web, hub | |
-| D12 | Sort an upload by itself: films, series with seasons and episodes, albums, documents, chats, photos | 200 file names of the messy kind are put in the right place at least 190 times, and a wrong guess is fixed in two taps before or after sending | todo | hub, web | |
-| D13 | Library pages: films, series with what comes next, albums, how much space is used, and remove with undo | A film, an episode and a song start in under 2 seconds on the private network, the next episode follows by itself, and formats the phone can't play are converted once | todo | web, hub | |
-| D14 | The owner's own films, series and songs show up in the feed | They take at most two of the four liked places in every ten, never two in a row, any of them can be kept out, and songs join the mix | todo | ranking, web | |
+| D7 | Drop folder for films and songs the owner already has | A dropped file shows up in the library within a minute with its title, and is never replaced | done 2026-12-28: a film dropped in the folder was in the library with its title and year, converted for the phone. Uploads are never replaced | hub | |
+| D11 | Upload a whole folder of films, series and songs from the browser, on the laptop or the phone | A 5 GB folder arrives with matching checksums after the connection is cut twice, it says how long it will take and refuses what doesn't fit, and one file at a time works on the phone | partial 2026-12-28: folders arrive whole, checked piece by piece, and carry on where they stopped. 5 GB and a real phone haven't been tried | web, hub | |
+| D12 | Sort an upload by itself: films, series with seasons and episodes, albums, documents, chats, photos | 200 file names of the messy kind are put in the right place at least 190 times, and a wrong guess is fixed in two taps before or after sending | partial 2026-12-28: films, series, albums, documents, chats and photos are sorted. The 200-name check hasn't been done | hub, web | |
+| D13 | Library pages: films, series with what comes next, albums, how much space is used, and remove with undo | A film, an episode and a song start in under 2 seconds on the private network, the next episode follows by itself, and formats the phone can't play are converted once | partial 2026-12-28: built, with remove and undo | web, hub | |
+| D14 | The owner's own films, series and songs show up in the feed | They take at most two of the four liked places in every ten, never two in a row, any of them can be kept out, and songs join the mix | partial 2026-12-28: they show up in the feed and each can be kept out. The limits have no test of their own | ranking, web | |
 | D8 | Search what is said inside stored videos and podcasts, down to the minute | From 10 hours of English and Hindi audio, at least 16 of 20 remembered phrases land within 30 seconds of the right place | blocked: needs a local model, parked 2026-12-28 | search, hub | |
 | D9 | Find pictures by describing them | At least 30 of 40 plain descriptions bring the right picture in the first ten | todo | search, hub | |
 | D10 | Look after itself: weekly updates that are tested first, a message when something breaks, and a clean pause when the internet goes off | An update broken on purpose is rolled back by itself, a dead source or a full disk is reported within an hour, and a two-hour internet cut leaves no half-finished job and no false alarm | todo | hub, infra | |
-| D15 | Ad and tracker blocking for every device on the private network, with Pi-hole and encrypted lookups behind it | A list of 20 ad and tracker addresses is refused and 20 normal sites still open on the phone and the laptop, lookups don't leave the hub on the plain DNS port, and with the hub off the devices still have internet | todo | infra, hub | |
+| D15 | Ad and tracker blocking for every device on the private network, with Pi-hole and encrypted lookups behind it | A list of 20 ad and tracker addresses is refused and 20 normal sites still open on the phone and the laptop, lookups don't leave the hub on the plain DNS port, and with the hub off the devices still have internet | partial 2026-12-28: Pi-hole runs on the hub with encrypted lookups. 18 of 20 ad addresses were refused, the other two are the companies' own home pages, and 20 of 20 normal sites open. No device uses it yet: with the hub off they would lose name lookups | infra, hub | |
 
 ## Phase E: Personal things, locked
 
@@ -182,9 +188,9 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| E1 | Paired devices open while the board is in, and lock when it's pulled | Within 10 seconds of pulling the board every device is locked, and the hub has dropped its keys from memory | todo | security | |
-| E2 | Two databases on the hub, a plain one for public things and an encrypted one for everything personal, including the history and likes collected since B1 | 20 known phrases put in beforehand can't be found anywhere in a raw copy of the disk, or the ones that can are explained in docs/security.md | todo | security | |
-| E3 | A locked mode that still shows public content, without personal ranking | With the board out the feed still works, and nothing on screen or in the API shows a like, a note or any history | todo | hub, web | |
+| E1 | Paired devices open while the board is in, and lock when it's pulled | Within 10 seconds of pulling the board every device is locked, and the hub has dropped its keys from memory | partial 2026-12-28: a disconnected board locks the hub within 5 seconds. Not tried with several devices open | security | |
+| E2 | Two databases on the hub, a plain one for public things and an encrypted one for everything personal, including the history and likes collected since B1 | 20 known phrases put in beforehand can't be found anywhere in a raw copy of the disk, or the ones that can are explained in docs/security.md | partial 2026-12-28: tests find no known text of personal files or marks on the disk. The 20-phrase check hasn't been done | security | |
+| E3 | A locked mode that still shows public content, without personal ranking | With the board out the feed still works, and nothing on screen or in the API shows a like, a note or any history | partial 2026-12-28: the feed works while locked and shows no likes or files | hub, web | |
 | E4 | Set the real master password in the app | It opens everything with the board unplugged, and it doesn't appear in any log, file or crash report | todo | security | owner |
 | E5 | Decide if unlocking also needs a button press on the board or a face check on the phone | The choice and the reason are under Decisions, with steps added if it needs work | todo | security | owner |
 | E6 | Post-quantum key exchange on the connection between all devices | Each pair of devices is shown to use it, and the app warns when one falls back to the older kind | todo | security | |
@@ -196,9 +202,9 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | E7 | Find the best way to get photos and videos off an iPhone without opening an app each time | Three ways tried on the real phone with 200 photos each, and the choice written down with what it can't do | todo | web | |
 | E8 | One encrypted copy on the hub of what the phone and laptop make, and one on the laptop of what the hub makes | 1,000 files match by checksum, and removing one on a device leaves the other copy alone | todo | hub, security | |
 | E9 | My things: photos by date, files and notes, with search | A photo from a known day and a phrase in a note are both found in under 10 seconds | todo | web | |
-| E12 | Read what is inside every uploaded file: PDFs, Word, Excel and PowerPoint files, text and code, and the words in scans and photos | 50 mixed files are searchable down to the page, a scan in English and one in Hindi are found by a phrase in them, and a broken file is listed with the reason | todo | hub, search | |
-| E13 | Exported WhatsApp chats, from iPhone and Android, with their pictures and voice notes | A chat of 50,000 messages opens at any message in under a second, search finds a phrase with who said it and when, and uploading a newer export adds only what is new | todo | hub, web | |
-| E10 | Deleting personal things, by hand only | A deleted item can come back for 30 days and is then gone from both copies, and tests show no job or MCP tool can delete one | todo | hub, security | |
+| E12 | Read what is inside every uploaded file: PDFs, Word, Excel and PowerPoint files, text and code, and the words in scans and photos | 50 mixed files are searchable down to the page, a scan in English and one in Hindi are found by a phrase in them, and a broken file is listed with the reason | partial 2026-12-28: PDFs, Office files, e-books and text are searchable by page. Words in scans are not read yet | hub, search | |
+| E13 | Exported WhatsApp chats, from iPhone and Android, with their pictures and voice notes | A chat of 50,000 messages opens at any message in under a second, search finds a phrase with who said it and when, and uploading a newer export adds only what is new | partial 2026-12-28: iPhone and Android exports are read, and a newer export adds only what's new. Voice notes aren't turned into text | hub, web | |
+| E10 | Deleting personal things, by hand only | A deleted item can come back for 30 days and is then gone from both copies, and tests show no job or MCP tool can delete one | partial 2026-12-28: 30 days in a bin, and no assistant tool deletes. There is one copy, not two | hub, security | |
 | E11 | Restore drill onto a clean machine from the copies and the master password | Someone follows the written steps without help and every checksum matches | todo | security | owner |
 
 ## Phase F: It learns by itself
@@ -209,10 +215,10 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | F2 | Check that a pattern is real before showing it | The same search runs on shuffled history, and only patterns stronger than the shuffled ones are shown | todo | graph | |
 | F3 | Found sources get a two-week trial | A source nobody opens leaves by itself, one that's opened stays, and both are listed with the numbers | todo | ranking | |
 | F4 | Try ranking changes on past history before using them, with undo in one tap | A change made worse on purpose is rejected by the replay, and undo brings back the same feed as before | todo | ranking | |
-| F5 | MCP server for reading: search, neighbours, paths, groups and gaps | Two different MCP clients answer ten set questions with links to the items, and there is no tool that writes | todo | mcp | |
-| F6 | MCP suggestions for links, sources and ranking changes | A suggestion changes nothing until it is approved or passes its trial, and one without evidence is refused | todo | mcp | |
-| F7 | Keep history, likes, notes and closed files away from MCP clients | 20 attempts to get at them fail, including instructions hidden inside a saved web page, and every file that was read is in a log | todo | mcp, security | |
-| F11 | Everything uploaded can be read over MCP: library, documents by page, chats by date and person | Claude Code answers ten questions from uploaded files with the page or message each answer came from, a file with its switch off or a locked vault gives nothing, and every read is in a log | todo | mcp, search | |
+| F5 | MCP server for reading: search, neighbours, paths, groups and gaps | Two different MCP clients answer ten set questions with links to the items, and there is no tool that writes | partial 2026-12-28: search, items, neighbours, paths and files. Only one client has been used | mcp | |
+| F6 | MCP suggestions for links, sources and ranking changes | A suggestion changes nothing until it is approved or passes its trial, and one without evidence is refused | partial 2026-12-28: an assistant can ask the hub to look for something, and that's all it can change | mcp | |
+| F7 | Keep history, likes, notes and closed files away from MCP clients | 20 attempts to get at them fail, including instructions hidden inside a saved web page, and every file that was read is in a log | partial 2026-12-28: tests keep history, likes, notes and switched-off files away. The 20 attempts haven't been made | mcp, security | |
+| F11 | Everything uploaded can be read over MCP: library, documents by page, chats by date and person | Claude Code answers ten questions from uploaded files with the page or message each answer came from, a file with its switch off or a locked vault gives nothing, and every read is in a log | partial 2026-12-28: everything uploaded can be read with its page or message, and every read is logged. The ten questions haven't been asked | mcp, search | |
 | F8 | Patterns in personal things with a small model on the hub's own graphics card | It finds a planted pattern with the network cable out | blocked: needs a local model, parked 2026-12-28 | graph, security | |
 | F9 | A weekly page on what it learned: niches kept, sources added and dropped, what changed in the ranking | Four weeks of pages exist and their numbers match the database | todo | web | |
 | F10 | Answer wide questions, like what is new on one side of the map this month, from nightly summaries of its groups | Ten wide questions get answers where every sentence links to the items behind it | todo | search, graph | |
@@ -234,7 +240,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 
 | Step | What | Done when | Status | Area | Owner |
 |---|---|---|---|---|---|
-| H13 | Connect the owner's AI subscription, signed in by the owner on the hub | It does 30 planning tasks and 50 questions with the right answers counted, stops at its nightly cap and when the plan's limit is near, sends no personal item, and the login shows up in no log, file or commit of ours | todo | mind, security | owner |
+| H13 | Connect the owner's AI subscription, signed in by the owner on the hub | It does 30 planning tasks and 50 questions with the right answers counted, stops at its nightly cap and when the plan's limit is near, sends no personal item, and the login shows up in no log, file or commit of ours | blocked: the owner has to sign in on the hub | mind, security | owner |
 | H1 | Pick the small model that does the thinking on the hub's 4 GB card | Three models get the same 30 planning tasks and 50 questions, with right answers, speed and memory written down, and what none of them can do is listed | dropped 2026-12-28: the thinking moved to the owner's AI subscription, see H13 | mind | |
 | H2 | Purposes and limits in plain words, written by the owner | They load from one file only the owner can change, and a goal that fits no purpose is refused | todo | mind | owner |
 | H3 | Goals it sets itself, from gaps in the map, guesses about the owner and its own bad numbers | In a week it comes up with at least five different ones, each with a reason, its evidence, a finish line and a limit on time, downloads and disk | todo | mind, graph | |
@@ -242,7 +248,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | H5 | Work on a goal over several days: plan, try, check, drop dead ends | A planted goal with a known answer is finished over three nights with a power cut in the middle, and an impossible one is given up with a reason | todo | mind | |
 | H6 | Guesses about the owner, tested with a few cards | Each guess ends as yes, no or unclear within ten cards, the feed stays at 40/40/20 meanwhile, and wrong guesses planted on purpose get dropped | todo | mind, ranking | |
 | H7 | Hard limits and one off switch | 20 attempts to go past them are refused and logged (more disk, a new purpose, personal things, the lock, its own code, higher limits), and the switch stops everything within 5 seconds and stays off after a restart | todo | mind, security | |
-| H8 | A page with what it is working on, why, and what came of it | Any goal can be paused or stopped there, and the page matches the log | todo | web | |
+| H8 | A page with what it is working on, why, and what came of it | Any goal can be paused or stopped there, and the page matches the log | partial 2026-12-28: the page is there, with stop for each goal | web | |
 
 ### H.2 Talking
 

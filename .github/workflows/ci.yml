@@ -1,0 +1,50 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+  hub:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: hub } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: hub/go.mod, cache-dependency-path: hub/go.sum }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./internal/board ./internal/vault
+      - run: go test -race -run Board ./internal/hub
+  board:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: hub/go.mod, cache-dependency-path: hub/go.sum }
+      - run: sudo apt-get update && sudo apt-get install -y gcc-riscv64-unknown-elf verilator
+      - run: board/scripts/vectors.sh /tmp/vectors
+      - run: make -C board/sim VECTORS=1 BUILD=build-vectors
+      - name: official test vectors, in simulation
+        run: |
+          (cd board/sim/build-vectors && ./sim /tmp/nexus-board > sim.log 2>&1 &)
+          for i in $(seq 60); do [ -e /tmp/nexus-board ] && break; sleep 1; done
+          cd hub && NEXUS_BOARD_TEST=/tmp/nexus-board NEXUS_VECTORS=/tmp/vectors NEXUS_BOARD_SLOW=30 go test -v -short -timeout 15m -run TestReal ./internal/board

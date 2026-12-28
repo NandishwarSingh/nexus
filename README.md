@@ -1,12 +1,90 @@
 # Nexus
 
-A private internet for one person: one feed for articles, videos, music, podcasts and live radio, a map of how it all connects, and your own files next to it, with an FPGA board as the key to the personal part.
+[![ci](https://github.com/NandishwarSingh/nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/NandishwarSingh/nexus/actions/workflows/ci.yml)
 
-Nothing is built yet. This repo is the plan so far:
+A private internet for one person. It runs on an old laptop at home and brings in articles, posts, videos, songs, podcasts, pictures and live radio from sources you pick, in one feed, next to your own films, music and files. An FPGA board can be the key to the personal part.
 
-- [PLAN.md](PLAN.md) has the phases, the steps and what has to be true before each one counts as done
-- every step is an issue, and the pinned one lists them in order
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/home-dark.jpg">
+  <img src="docs/img/home-light.jpg" alt="The home page: a column of posts with a picture from Mars on top, live radio and a new topic beside it" width="100%">
+</picture>
 
-It's meant to run on an old laptop at home, be used from a phone and another laptop over a private network, and lock the personal part with an ML-KEM key held on a Mimas A7 Mini. The first version is the board opening one file, a daily feed, and the map.
+Nexus is a working name, and this is young: it was built in days and one person uses it. [PLAN.md](PLAN.md) says what is done, with evidence, and what isn't. Every step there is an issue.
 
-Nexus is a working name.
+## What it does
+
+- One feed. Of every ten things, four are from what you like, four are close surprises and two are new topics or kinds
+- Feeds, YouTube channels, podcasts, Bluesky, Mastodon, Lemmy, Hacker News, public Telegram channels, Wikimedia Commons, xkcd and internet radio. It only reads what those sites offer for reading
+- Upload a whole folder. Films, series and songs are sorted by themselves, converted when a phone can't play them, and show up in the feed
+- PDFs, Office files, e-books, text and exported WhatsApp chats are read page by page, so you can search inside them
+- A map of how things are connected, with the source of every link
+- An app you can put on the iPhone's home screen. The last feed still opens when the hub is off
+- An MCP server, so Claude Code or another assistant can search and read all of it, except your history, likes and notes. Uploads each have a switch and every read is logged
+- Personal things are encrypted. A master password opens them, and so does the board if you set one up
+
+It doesn't download anything copy-protected, and there are no torrents.
+
+## Running it
+
+You need Go 1.26, Node 22 or newer with pnpm, and `ffmpeg` and `pdftotext` on the machine that runs it.
+
+```bash
+git clone https://github.com/NandishwarSingh/nexus && cd nexus
+(cd web && pnpm install && pnpm build)
+cd hub && go build -o nexus ./cmd/nexus
+NEXUS_DATA=./data NEXUS_SEED=../deploy/sources.example.json NEXUS_OPEN=1 ./nexus serve
+```
+
+Then open http://localhost:8484. `NEXUS_OPEN=1` lets everyone on that machine in, so use it only to try things out. `sources.example.json` is what the picture above was made with; copy it and put your own topics in.
+
+### On a server at home
+
+The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in front of it, gives it HTTPS and says who is asking.
+
+1. Put your settings in `/etc/nexus/nexus.env` ([example](deploy/nexus.env.example)) and your topics in `/etc/nexus/sources.json`
+2. `deploy/deploy.sh HOST` builds here, copies one file over and starts it. If the new version doesn't answer, the old one comes back
+3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
+
+### With an assistant
+
+```bash
+claude mcp add --transport http --scope user nexus https://home.example.ts.net/mcp
+```
+
+What an assistant reads goes to the company behind it.
+
+## The board
+
+The key can live on a [Numato Mimas A7 Mini](https://numato.com/product/mimas-a7-mini-fpga-development-board/): a small RISC-V processor at 100 MHz running [mlkem-native](https://github.com/pq-code-package/mlkem-native), with an ML-KEM-768 key only it knows. While it's plugged into the hub, everything is open. Pull it out and everything locks.
+
+On the real board opening a key takes 0.13 seconds and worked 100 times out of 100. All 35 official ML-KEM-768 test vectors pass on it, 25 for making keys and 10 for opening.
+
+How to build it, test it and give it a key: [board/README.md](board/README.md). What it protects against and what it doesn't: [docs/security.md](docs/security.md). Read that before trusting it.
+
+## How it's put together
+
+```mermaid
+flowchart LR
+  web[Phone or laptop] -- HTTPS over Tailscale --> hub
+  ai[Assistant] -- MCP --> hub
+  hub[Hub, one Go program] --> pub[(Public things<br>SQLite)]
+  hub --> own[(Personal things<br>encrypted SQLite and age files)]
+  src[Feeds, channels, stations] --> hub
+  board[FPGA board] -- USB serial, keys only --> hub
+```
+
+| Folder | |
+|---|---|
+| `hub/` | the server: fetching, ranking, the library, the lock, MCP |
+| `web/` | the app, React on [hosanna-ui](https://github.com/NandishwarSingh/hosanna-ui) |
+| `board/` | the design for the FPGA, its program and a simulator |
+| `deploy/` | the systemd unit and the deploy script |
+
+## Tests
+
+```bash
+(cd hub && go vet ./... && go test ./...)
+(cd web && pnpm build && pnpm test)
+```
+
+CI also builds the board's program and runs the official ML-KEM vectors against the design in simulation.

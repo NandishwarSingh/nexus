@@ -1,0 +1,7 @@
+#!/bin/sh
+# Signs Claude Code in for the hub. The sign-in is kept in the hub's own folder.
+set -e
+sudo install -d -o nexus -g nexus -m 700 /var/lib/nexus/claude
+cd /
+sudo -u nexus env HOME=/var/lib/nexus/claude /opt/claude/bin/claude auth login
+sudo -u nexus env HOME=/var/lib/nexus/claude /opt/claude/bin/claude auth status

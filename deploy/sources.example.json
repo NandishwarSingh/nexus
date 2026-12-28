@@ -1,0 +1,45 @@
+{
+  "topics": [
+    {"id": "kernel", "name": "Linux kernel", "about": "What changes in the kernel and who changes it.", "node": "kernel", "slot": "like", "because": "Example", "img": "", "sources": [
+      {"kind": "feed", "url": "https://lwn.net/headlines/newrss", "title": "LWN"},
+      {"kind": "feed", "url": "https://www.kernel.org/feeds/kdist.xml", "title": "kernel.org"},
+      {"kind": "hackernews", "url": "hn:linux kernel", "title": "Hacker News"},
+      {"kind": "lemmy", "url": "https://lemmy.ml/c/linux", "title": "Linux on Lemmy"}
+    ]},
+    {"id": "space", "name": "Space", "about": "Pictures and news from telescopes and spacecraft.", "node": "space", "slot": "like", "because": "Example", "img": "", "sources": [
+      {"kind": "apod", "url": "apod:", "title": "Astronomy Picture of the Day"},
+      {"kind": "feed", "url": "https://www.nasa.gov/feed/", "title": "NASA"},
+      {"kind": "bluesky", "url": "bluesky:uahirise.bsky.social", "title": "HiRISE"},
+      {"kind": "commons", "url": "commons:Featured_pictures_of_astronomy", "title": "Wikimedia Commons"}
+    ]},
+    {"id": "birds", "name": "Birds", "about": "Photographs of birds under free licences.", "node": "birds", "slot": "surprise", "because": "", "img": "", "sources": [
+      {"kind": "commons", "url": "commons:Featured_pictures_of_birds", "title": "Wikimedia Commons"}
+    ]},
+    {"id": "bridges", "name": "Bridges", "about": "How they stand up, and what happens when they don't.", "node": "bridges", "slot": "new", "because": "", "img": "", "sources": [
+      {"kind": "commons", "url": "commons:Featured_pictures_of_bridges", "title": "Wikimedia Commons"}
+    ]},
+    {"id": "comics", "name": "Comics", "about": "One a day at most.", "node": "comics", "slot": "surprise", "because": "", "img": "", "sources": [
+      {"kind": "xkcd", "url": "xkcd:", "title": "xkcd"}
+    ]},
+    {"id": "radio", "name": "Live radio", "about": "Stations that let anyone listen.", "node": "radio", "slot": "new", "because": "", "img": "", "sources": [
+      {"kind": "radio", "url": "https://ice6.somafm.com/defcon-128-mp3", "title": "SomaFM DEF CON Radio"}
+    ]}
+  ],
+  "nodes": [
+    {"ID": "kernel", "Label": "Linux kernel", "Kind": "Topic", "About": "The core of the operating system.", "Topic": "kernel"},
+    {"ID": "space", "Label": "Space", "Kind": "Topic", "About": "Everything above the air.", "Topic": "space"},
+    {"ID": "birds", "Label": "Birds", "Kind": "Topic", "About": "", "Topic": "birds"},
+    {"ID": "bridges", "Label": "Bridges", "Kind": "Topic", "About": "", "Topic": "bridges"},
+    {"ID": "comics", "Label": "Comics", "Kind": "Topic", "About": "", "Topic": "comics"},
+    {"ID": "radio", "Label": "Live radio", "Kind": "Topic", "About": "", "Topic": "radio"},
+    {"ID": "ingenuity", "Label": "Ingenuity", "Kind": "Spacecraft", "About": "A small helicopter that flew on Mars and ran Linux.", "Topic": "space"},
+    {"ID": "mro", "Label": "Mars Reconnaissance Orbiter", "Kind": "Spacecraft", "About": "Carries the HiRISE camera.", "Topic": "space"}
+  ],
+  "links": [
+    {"A": "ingenuity", "B": "space", "How": "Flew on Mars from 2021 to 2024", "Source": "https://en.wikipedia.org/wiki/Ingenuity_(helicopter)"},
+    {"A": "ingenuity", "B": "kernel", "How": "Its navigation computer ran Linux", "Source": "https://en.wikipedia.org/wiki/Ingenuity_(helicopter)"},
+    {"A": "mro", "B": "space", "How": "Orbits Mars", "Source": "https://en.wikipedia.org/wiki/Mars_Reconnaissance_Orbiter"},
+    {"A": "mro", "B": "ingenuity", "How": "Relayed data for the mission Ingenuity came with", "Source": "https://en.wikipedia.org/wiki/Mars_Reconnaissance_Orbiter"}
+  ],
+  "items": []
+}

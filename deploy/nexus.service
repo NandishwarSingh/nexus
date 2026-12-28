@@ -1,0 +1,60 @@
+[Unit]
+Description=Nexus, a private home hub
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=nexus
+Group=nexus
+SupplementaryGroups=dialout
+EnvironmentFile=/etc/nexus/nexus.env
+ExecStart=/opt/nexus/nexus serve
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+StateDirectory=nexus
+StateDirectoryMode=0700
+# In memory, so nothing personal touches the disk while it's being read.
+RuntimeDirectory=nexus
+RuntimeDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+
+# A video being made ready shouldn't slow anything else down.
+Nice=5
+CPUWeight=60
+IOWeight=60
+MemoryHigh=3G
+MemoryMax=4500M
+OOMPolicy=continue
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# The video encoder and the board, nothing else.
+DevicePolicy=closed
+DeviceAllow=char-nvidiactl rw
+DeviceAllow=char-nvidia rw
+DeviceAllow=char-nvidia-uvm rw
+DeviceAllow=char-ttyUSB rw
+
+[Install]
+WantedBy=multi-user.target

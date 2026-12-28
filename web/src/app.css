@@ -60,7 +60,7 @@ ul, ol { list-style: none; }
 [data-menu="rail"] .nx-side a { flex-direction: column; justify-content: center; gap: 4px; height: 62px; padding: 0 2px; font-size: 11.5px; line-height: 14px; }
 [data-menu="rail"] .nx-side :is(h2, p, .nx-side__topics), [data-menu="rail"] .nx-side > p { display: none; }
 
-.nx-main { padding: var(--nx-top) 0 0 var(--nx-side); min-height: 100vh; }
+.nx-main { padding: var(--nx-top) 0 0 var(--nx-side); min-height: 100vh; overflow-x: clip; }
 .nx-bottom { display: none; }
 
 /* ------------------------------------------------------------------ home -- */
@@ -145,7 +145,7 @@ ul, ol { list-style: none; }
 .nx-len i { width: 7px; height: 7px; border-radius: 50%; background: #ef6351; }
 .nx-mark img { width: 36px; height: 36px; border-radius: 4px; }
 .nx-meta { color: var(--hos-fg-muted); font-size: 14.5px; line-height: 21px; margin-top: 2px; }
-.nx-meta > * { white-space: nowrap; }
+.nx-meta > * { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 .nx-meta > *:not(:last-child)::after { content: "\00a0\00b7\00a0" "\200b"; white-space: normal; }
 .nx-tag { display: flex; align-items: baseline; gap: 7px; margin-top: 3px; font-size: 14.5px; line-height: 21px; color: var(--hos-fg-muted); }
 .nx-tag b { font-weight: 600; color: var(--hos-fg); white-space: nowrap; }
@@ -218,7 +218,7 @@ ul, ol { list-style: none; }
 .nx-hero { width: 100%; max-height: calc(100vh - 300px); object-fit: cover; object-position: 50% 20%; border-radius: var(--nx-r); display: block; }
 .nx-comic { display: block; max-width: 100%; max-height: min(720px, calc(100vh - 160px)); margin: 4px auto 12px; border-radius: var(--nx-r); background: #fff; }
 .nx-item[data-kind="comic"] .nx-comic { padding: 18px; }
-.nx-item .nx-by { max-width: 720px; font-size: 15px; line-height: 20px; margin: 4px 0 8px; }
+.nx-item .nx-by { max-width: 720px; font-size: 15px; line-height: 20px; margin: 12px 0 10px; }
 .nx-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nx-read--post { font-size: 18px; line-height: 28px; margin-bottom: 14px; }
 .nx-rest { margin: 4px 0 18px; }
@@ -644,6 +644,7 @@ ul, ol { list-style: none; }
 
 /* What YouTube lays over a video sits along the edges of its frame, so the frame is taller than what shows. The video itself stays where it is. */
 .nx-stage__media { overflow: hidden; } .nx-stage__frame:has(> iframe) { position: absolute; inset: -72px 0; height: calc(100% + 144px); } .nx-stage__media:has(.nx-ctl[data-words]) .nx-stage__frame { inset: 0; height: 100%; }
+.nx-stage__cover { position: absolute; inset: 0; pointer-events: none; background: #0c0b09; } .nx-stage__cover img { width: 100%; height: 100%; object-fit: cover; }
 .nx-ctl, .nx-ctl__lid { position: absolute; inset: 0; } .nx-ctl__lid { width: 100%; border: 0; background: none; cursor: pointer; } .nx-ctl:not([data-show]) .nx-ctl__lid { cursor: none; } .nx-ctl[data-ad] { pointer-events: none; }
 .nx-ctl__bar { position: absolute; inset: auto 0 0; display: flex; align-items: center; gap: 2px; padding: 40px 10px 6px; background: linear-gradient(transparent, rgb(12 11 9 / 0.82)); color: #f6f4ee; opacity: 0; pointer-events: none; transition: opacity 160ms var(--nx-ease); } .nx-ctl[data-show] .nx-ctl__bar, .nx-ctl__bar:focus-within { opacity: 1; pointer-events: auto; }
 .nx-ctl__bar button { display: grid; place-items: center; width: 42px; height: 40px; padding: 0; border: 0; border-radius: var(--nx-r); background: none; color: inherit; cursor: pointer; } .nx-ctl__bar button:hover { background: rgb(246 244 238 / 0.14); } .nx-ctl__bar button[aria-pressed="true"] { background: #f1efe7; color: #1a1814; } .nx-ctl__bar span { margin-right: auto; padding-left: 6px; font-size: 14.5px; font-variant-numeric: tabular-nums; }

@@ -27,7 +27,7 @@ export function PlayerSlot({ id, feed = false }: { id: string; feed?: boolean })
 
 interface YTPlayer {
   loadVideoById(id: string): void; seekTo(s: number, ahead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void;
-  getCurrentTime(): number; getDuration(): number; getVideoLoadedFraction(): number; isMuted(): boolean; mute(): void; unMute(): void;
+  getPlayerState(): number; getCurrentTime(): number; getDuration(): number; getVideoLoadedFraction(): number; isMuted(): boolean; mute(): void; unMute(): void;
   loadModule(name: string): void; unloadModule(name: string): void; setOption(module: string, name: string, value: unknown): void;
 }
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
@@ -41,13 +41,16 @@ export function loadApi() {
   return api;
 }
 
-function YouTube({ id }: { id: string }) {
+function YouTube({ id, img }: { id: string; img?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const want = useRef(id);
   const [failed, setFailed] = useState(false);
   // An iPhone starts nothing until its own player was touched once, so nothing may lie over it before that.
   const [begun, setBegun] = useState(false);
+  // The picture hides the black box while a video loads. It goes for good reasons only: it plays, it needs a touch, or it takes too long.
+  const [cover, setCover] = useState(true);
+  useEffect(() => { if (!cover) return; const t = window.setTimeout(() => setCover(false), 12000); return () => clearTimeout(t); }, [cover, id]);
   const misses = useRef(0);
   const playing = useStore((s) => s.playing);
   useEffect(() => {
@@ -59,13 +62,15 @@ function YouTube({ id }: { id: string }) {
         width: "100%", height: "100%", videoId: want.current, host: "https://www.youtube-nocookie.com",
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, controls: 0, disablekb: 1, iv_load_policy: 3, origin: location.origin },
         events: {
+          onReady: () => window.setTimeout(() => { if (player.current?.getPlayerState?.() !== 3) setCover(false); }, 1200),
           onStateChange: (e: { data: number }) => {
+            if (e.data === 1 || e.data === 2) setCover(false);
             if (e.data === 1) { misses.current = 0; setBegun(true); set({ playing: true, ended: false }); }
             if (e.data === 2) set({ playing: false });
             if (e.data === 0) over();
           },
           // One that can't be played here is skipped, unless they all fail.
-          onError: () => { const s = get(); if (++misses.current < 4 && s.queue.length && byId[s.now!]?.kind === "song") next(); else setFailed(true); },
+          onError: () => { const s = get(); if (++misses.current < 4 && s.queue.length && byId[s.now!]?.kind === "song") next(); else { setFailed(true); setCover(false); } },
         },
       });
     });
@@ -73,7 +78,7 @@ function YouTube({ id }: { id: string }) {
   }, []);
   useEffect(() => {
     if (want.current === id) return;
-    want.current = id; setFailed(false); player.current?.loadVideoById?.(id);
+    want.current = id; setFailed(false); setCover(true); player.current?.loadVideoById?.(id);
   }, [id]);
   const ended = useStore((s) => s.ended);
   const wasOver = useRef(ended);
@@ -83,6 +88,7 @@ function YouTube({ id }: { id: string }) {
     <>
       <div ref={box} className="nx-stage__frame" hidden={failed} />
       {!failed && begun && <Controls key={id} player={player} />}
+      {cover && img && <div className="nx-stage__cover"><img src={img} alt="" /><p className="nx-starting" role="status">Starting</p></div>}
       {failed && (
         <div className="nx-stage__fail">
           <p>YouTube won't play this one here.</p>
@@ -299,7 +305,7 @@ export function Stage() {
   const it = byId[now];
   return (
     <section ref={box} className="nx-stage" data-full={full || undefined} data-mode={mini ? "mini" : "docked"} data-feed={(feed && !mini) || undefined} data-kind={it.kind} data-sound={isSound(it) || undefined} style={mini ? undefined : rect!} aria-label="Player">
-      <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}{ended && !isSound(it) && <Then />}</div>
+      <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} img={it.img} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}{ended && !isSound(it) && <Then />}</div>
       {mini && (
         <div className="nx-stage__bar">
           <a className="nx-stage__title" href={`#/item/${it.id}`}><strong>{it.title}</strong><span>{starting ? "Starting" : it.by}</span></a>

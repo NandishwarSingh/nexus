@@ -198,3 +198,51 @@ func TestTheReaderTurnsDullThingsAway(t *testing.T) {
 		t.Fatal("it asked twice in a row")
 	}
 }
+
+func TestTheReaderHearsAboutPicturesItCantSee(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if _, err := s.hub.DB.Exec(`INSERT INTO sources (id, kind, url, topic) VALUES (1, 'reddit', 'https://reddit.com/r/boats', 'boats')`); err != nil {
+		t.Fatal(err)
+	}
+	put := func(k int) {
+		t.Helper()
+		if _, err := s.hub.DB.Put(ctx, store.Item{ID: fmt.Sprintf("p%d", k), Topic: "boats", Kind: "post", Net: "Reddit", Title: fmt.Sprintf("Real %d", k), Img: "https://i.example/a.jpg", URL: fmt.Sprintf("https://reddit.com/r/boats/comments/%d", k), Likes: 900, Date: time.Now().Add(-100 * time.Hour).Unix(), Source: sql.NullInt64{Int64: 1, Valid: true}, Comments: []store.Comment{{Who: "gil", Text: "The captain's face"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &critic{say: `[]`}
+	s.hub.Asker = c
+	s.hub.DB.Asks.Store(true)
+	for k := range 14 {
+		put(k)
+	}
+	if err := s.hub.DB.Judge(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	s.hub.ReadNew(ctx)
+	if len(c.asked) != 1 || !strings.Contains(c.asked[0], `"likes":900,"shows":"a picture","said":["The captain's face"]`) {
+		t.Fatalf("asked %q", c.asked)
+	}
+	ago := func(d time.Duration) {
+		t.Helper()
+		if err := s.hub.DB.SetMeta(ctx, "read", time.Now().Add(-d).Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A few can wait for two hours. A pile can't, but it still takes a breath in between.
+	ago(6 * time.Minute)
+	if s.hub.ReadNew(ctx); len(c.asked) != 1 {
+		t.Fatal("it didn't rest with only a few waiting")
+	}
+	put(14)
+	if err := s.hub.DB.Judge(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s.hub.ReadNew(ctx); len(c.asked) != 2 {
+		t.Fatal("it let a pile wait")
+	}
+	if s.hub.ReadNew(ctx); len(c.asked) != 2 {
+		t.Fatal("it took no breath")
+	}
+}

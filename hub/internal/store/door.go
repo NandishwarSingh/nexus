@@ -281,6 +281,12 @@ func (d *DB) Let(ctx context.Context, id string) error {
 	return nil
 }
 
+// Waiting counts what stands outside only because nobody has read it yet.
+func (d *DB) Waiting(ctx context.Context) (n int) {
+	_ = d.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE fit = 2 AND refused = 'Not read yet'`).Scan(&n)
+	return n
+}
+
 // Unread gives what nobody has an opinion on yet and nothing else speaks against.
 func (d *DB) Unread(ctx context.Context, most int) ([]Item, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE opinion = '' AND kept = 0 AND let = 0 AND source IS NOT NULL AND kind <> 'radio' AND (fit = 1 OR fit = 2 AND refused = 'Not read yet') AND added > ? AND topic IN (SELECT id FROM topics WHERE slot <> 'news') ORDER BY fit DESC, added DESC LIMIT ?`, time.Now().AddDate(0, 0, -14).Unix(), cmp.Or(most, 40))

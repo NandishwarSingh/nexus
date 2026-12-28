@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -172,6 +173,9 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	})
 }
 
+// notPages are addresses that are never a page of the app, so a wrong one is an error and not the app.
+var notPages = regexp.MustCompile(`^(?:api|assets|img|copy|media|art|file|radio|mcp)(?:/|$)`)
+
 // app serves the built web app. Every page is the same document, files with a hash in their name never change.
 func (h *Hub) app(files fs.FS) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -182,7 +186,7 @@ func (h *Hub) app(files fs.FS) http.HandlerFunc {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		st, err := fs.Stat(files, name)
 		if name == "" || err != nil || st.IsDir() {
-			if strings.HasPrefix(name, "api/") || strings.HasPrefix(name, "assets/") {
+			if notPages.MatchString(name) {
 				http.NotFound(w, r)
 				return
 			}
@@ -442,7 +446,7 @@ func (h *Hub) feedRoutes(on route2) {
 		}
 		return h.done(w, func(db *sql.DB) error {
 			for _, x := range l[:min(len(l), 200)] {
-				if _, err := db.Exec(`INSERT INTO shown (item, at, slot) VALUES (?, unixepoch(), ?) ON CONFLICT (item) DO UPDATE SET at = excluded.at`, x.ID, x.Slot); err != nil {
+				if _, err := db.Exec(`INSERT INTO shown (item, at, slot) VALUES (?, unixepoch(), ?) ON CONFLICT (item) DO UPDATE SET at = excluded.at, times = shown.times + 1`, x.ID, x.Slot); err != nil {
 					return err
 				}
 			}
@@ -671,11 +675,23 @@ func (h *Hub) mark(w http.ResponseWriter, r *http.Request, set bool) error {
 	if !slices.Contains([]string{"up", "down", "save", "seen"}, what) {
 		return os.ErrNotExist
 	}
-	var topic, slot string
-	_ = h.DB.QueryRowContext(r.Context(), `SELECT i.topic, t.slot FROM items i JOIN topics t ON t.id = i.topic WHERE i.id = ?`, item).Scan(&topic, &slot)
+	var topic, slot, kind string
+	_ = h.DB.QueryRowContext(r.Context(), `SELECT i.topic, t.slot, i.kind FROM items i JOIN topics t ON t.id = i.topic WHERE i.id = ?`, item).Scan(&topic, &slot, &kind)
 	if set && what == "save" {
 		// A saved thing is kept when old ones are cleared out.
 		_, _ = h.DB.ExecContext(r.Context(), `UPDATE items SET kept = 1 WHERE id = ?`, item)
+	}
+	if set && what == "up" && kind == "song" && h.Vault.State().Open {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+			defer cancel()
+			time.Sleep(2 * time.Second) // the like itself is written first
+			if n, err := h.moreSongs(ctx, item, 3); err != nil {
+				h.Log.Info("songs: looking for more", "err", err)
+			} else if n > 0 {
+				h.DB.Note(ctx, "song", "Found "+count(n, "song", "songs")+" that people play together with the ones you like")
+			}
+		}()
 	}
 	return h.done(w, func(db *sql.DB) error {
 		if !set {
@@ -688,6 +704,9 @@ func (h *Hub) mark(w http.ResponseWriter, r *http.Request, set bool) error {
 			}
 		}
 		_, err := db.Exec(`INSERT INTO marks (item, what, at, topic, slot) VALUES (?, ?, unixepoch(), ?, ?) ON CONFLICT (item, what) DO UPDATE SET at = excluded.at`, item, what, topic, slot)
+		if err == nil && (what == "up" || what == "seen") {
+			_, err = db.Exec(`UPDATE shown SET times = 0 WHERE item = ?`, item)
+		}
 		return err
 	})
 }

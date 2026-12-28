@@ -87,6 +87,13 @@ func (h *Hub) Night(ctx context.Context) {
 		return err
 	})
 	step("what was asked for", h.lookFor)
+	step("songs like the ones you like", func(ctx context.Context) error {
+		n, err := h.moreSongs(ctx, "", 8)
+		if n > 0 {
+			h.DB.Note(ctx, "song", "Found "+count(n, "song", "songs")+" that people play together with the ones you like")
+		}
+		return err
+	})
 	step("trials", h.trials)
 	step("a new topic", h.tryNew)
 	step("weak sources", h.weak)

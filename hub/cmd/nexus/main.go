@@ -242,6 +242,7 @@ func serve(ctx context.Context) error {
 	go lib.Run(ctx)
 	go h.Run(ctx)
 	go h.RunCopies(ctx)
+	go h.RunSongs(ctx)
 	s := &http.Server{Addr: listen, Handler: h.Handler(door, app.Files(), mcpd.Handler(h, version)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go func() {
 		<-ctx.Done()

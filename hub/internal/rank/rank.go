@@ -3,6 +3,7 @@
 package rank
 
 import (
+	"cmp"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -26,6 +27,8 @@ type Thing struct {
 	Views, Likes                  int64
 	// Own is one of the owner's films, episodes or songs.
 	Own bool
+	// Again is a song the owner likes, back for another time.
+	Again bool
 	// Weight is how much of its topic was asked for, 0 counts as 1.
 	Weight float64
 }
@@ -36,6 +39,8 @@ type Taste struct {
 	Topic  map[string]float64
 	Source map[string]float64
 	Kind   map[string]float64
+	// Item is for songs, which are judged one by one and not by their topic.
+	Item map[string]float64
 }
 
 func weight(m map[string]float64, k string) float64 {
@@ -57,7 +62,7 @@ func Score(t Thing, taste Taste, now time.Time, r *rand.Rand) float64 {
 	if t.Own {
 		s = 0.7
 	}
-	s *= weight(taste.Source, t.Source) * weight(taste.Kind, t.Kind)
+	s *= weight(taste.Source, t.Source) * weight(taste.Kind, t.Kind) * weight(taste.Item, t.ID)
 	if n := max(t.Views/50, t.Likes); n > 0 {
 		s *= 1 + math.Log10(1+float64(n))/16
 	}
@@ -106,7 +111,12 @@ const near = 40
 func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	r := rand.New(rand.NewPCG(seed, 7))
 	by := map[string]map[string][]scored{}
+	var again []scored
 	for _, t := range pool {
+		if t.Again {
+			again = append(again, scored{t, Score(t, taste, now, r)})
+			continue
+		}
 		if by[t.Slot] == nil {
 			by[t.Slot] = map[string][]scored{}
 		}
@@ -136,14 +146,24 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	var out []Thing
 	sources, kinds := map[string]int{}, map[string]int{}
 	lastNew := ""
-	own := 0
+	own, back := 0, false
+	slices.SortFunc(again, func(a, b scored) int { return cmp.Or(cmp.Compare(b.s, a.s), strings.Compare(a.ID, b.ID)) })
 	for k := range n {
 		if k%10 == 0 {
-			own = 0
+			own, back = 0, false
 			clear(sources)
 			clear(kinds)
 		}
 		slot := Pattern[k%10]
+		// One of the four liked places in every ten is for a song that was liked before.
+		if slot == Like && k%10 > 0 && !back && len(again) > 0 && (len(out) == 0 || out[len(out)-1].Kind != "song") {
+			t := again[0].Thing
+			again, back = again[1:], true
+			out = append(out, t)
+			sources[t.Source]++
+			kinds[group(t.Kind)]++
+			continue
+		}
 		best, from, at := -1.0, "", -1
 		for _, topic := range order[slot] {
 			list := by[slot][topic]

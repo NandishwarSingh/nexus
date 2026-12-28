@@ -52,6 +52,9 @@ type Hub struct {
 	lines map[string]*line
 	order []string
 	keep  shelf // only for visitors
+	tunes tunes
+	// finding keeps two searches for new songs from running at once.
+	finding sync.Mutex
 }
 
 // line is one visit's feed: what was shown so far, so a second page follows from the first.
@@ -289,7 +292,8 @@ func (h *Hub) taste(ctx context.Context) rank.Taste {
 		rows.Close()
 		for id, m := range marks {
 			var tp, by, k string
-			if h.DB.QueryRowContext(ctx, `SELECT topic, by, kind FROM items WHERE id = ?`, id).Scan(&tp, &by, &k) == nil {
+			// Songs are judged one by one, see songs.go.
+			if h.DB.QueryRowContext(ctx, `SELECT topic, by, kind FROM items WHERE id = ?`, id).Scan(&tp, &by, &k) == nil && k != "song" {
 				topic[tp] += m.w * 0.18
 				source[by] += m.w * 0.3
 				kind[k] += m.w * 0.06
@@ -318,12 +322,16 @@ func (h *Hub) taste(ctx context.Context) rank.Taste {
 	fill(t.Topic, topic)
 	fill(t.Source, source)
 	fill(t.Kind, kind)
+	t.Item = h.songTaste(ctx, time.Now()).factors()
 	return t
 }
 
 /* ------------------------------------------------------------------ the feed -- */
 
 // ready picks items that have their picture and text, so nothing in the feed is half there.
+// wantedPull is how close to a liked song another one has to be to say so on its card.
+const wantedPull = 0.3
+
 const ready = `(img_state = 'ok' OR ((img = '' OR img_state = 'none') AND kind IN ('article', 'post'))) AND (kind <> 'article' OR read_state <> '')`
 
 // pool is everything that could come next for one visit.
@@ -407,6 +415,8 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	}
 	now := time.Now()
 	m, skip, off := h.past(ctx, line, now)
+	songs := h.songTaste(ctx, now)
+	due := func(id string) bool { return songs.due[id] && !slices.Contains(line.ids, id) }
 	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind NOT IN ('article', 'post')) AND kind NOT IN ('radio', 'short') AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
@@ -419,6 +429,7 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	skipped := map[string]int{}
 	for _, i := range items {
 		switch {
+		case i.Kind == "song":
 		case m.Votes[i.ID] == "down":
 			skipped[i.By]++
 		case m.Votes[i.ID] == "up" || slices.Contains(m.Saved, i.ID):
@@ -438,8 +449,16 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	fresh := h.freshSources(ctx, now)
 	for _, i := range items {
 		t := ts[i.Topic]
-		if x, ok := lead[i.ID]; ok && x != i.ID {
-			// Another one stands for it.
+		if i.Kind == "song" && due(i.ID) && !off[i.Topic] {
+			pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: rank.Like, Date: now, Views: i.Views, Likes: i.Likes, Weight: t.Weight, Again: true})
+			v := h.view(i, ts, false)
+			v.Slot, v.Fresh, v.Note = rank.Like, "", "You like this one"
+			views[i.ID] = v
+			continue
+		}
+		wanted := i.Kind == "song" && songs.pull[i.ID] >= wantedPull
+		if x, ok := lead[i.ID]; ok && x != i.ID && !(wanted && x == "-") {
+			// Another one stands for it. When the album already came by, only the songs that are wanted follow.
 			continue
 		}
 		if skip[i.ID] || off[i.Topic] || skipped[i.By] >= 3 || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
@@ -466,10 +485,16 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 		if v.Fresh == "" && fresh[i.Source.Int64] {
 			v.Fresh = "maker"
 		}
+		if s, ok := views[songs.like[i.ID]]; wanted && ok {
+			v.Note = "Close to " + s.Title
+		} else if x, err := h.DB.Item(ctx, songs.like[i.ID]); wanted && err == nil {
+			title, _ := tidy(x)
+			v.Note = "Close to " + title
+		}
 		views[i.ID] = v
 	}
 	for _, v := range h.ownForFeed(ctx, m.Seen) {
-		if skip[v.ID] {
+		if skip[v.ID] || songs.due[v.ID] {
 			continue
 		}
 		pool = append(pool, rank.Thing{ID: v.ID, Topic: v.Topic, Source: "library", Kind: v.Kind, Slot: rank.Like, Date: now.Add(-24 * time.Hour), Own: true})
@@ -644,9 +669,6 @@ func (h *Hub) Songs(ctx context.Context, n int) ([]View, error) {
 		}
 		at, _ := time.Parse(time.RFC3339, v.Date)
 		x := rank.Score(rank.Thing{ID: v.ID, Topic: v.Topic, Source: v.By, Kind: "song", Date: at, Views: v.Views, Likes: v.Likes, Own: v.Lib != nil}, taste, now, r)
-		if m.Votes[v.ID] == "up" {
-			x *= 1.5
-		}
 		s = append(s, scored{v, x})
 	}
 	slices.SortFunc(s, func(a, b scored) int { return cmp.Compare(b.s, a.s) })

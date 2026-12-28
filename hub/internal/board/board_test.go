@@ -3,6 +3,7 @@ package board
 import (
 	"bytes"
 	"context"
+	"crypto/mlkem"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -161,6 +162,62 @@ func TestRealOpens(t *testing.T) {
 	}
 	slices.Sort(took)
 	t.Logf("%d opened, %d changed ones refused, median %v, slowest %v", n, n, took[n/2], took[n-1])
+}
+
+// A capsule made for another board's key must not open, and must not look like an error either.
+func TestRealOtherKey(t *testing.T) {
+	b, ctx := real(t), context.Background()
+	n := count(t, 100)
+	for k := range n {
+		dk, err := mlkem.GenerateKey768()
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, capsule := dk.EncapsulationKey().Encapsulate()
+		if got, err := b.Open(ctx, capsule); err != nil || bytes.Equal(got, key) {
+			t.Fatalf("a capsule for another key, %d: %v", k, err)
+		}
+	}
+	t.Logf("%d capsules for other keys gave nothing", n)
+}
+
+// TestRealPull wants NEXUS_BOARD_USB, the board's place on the USB bus, and root. It cuts the
+// connection while the board is working on an answer.
+func TestRealPull(t *testing.T) {
+	b, ctx, usb := real(t), context.Background(), os.Getenv("NEXUS_BOARD_USB")
+	if usb == "" {
+		t.Skip("no USB place")
+	}
+	pub, err := b.Public(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 10
+	for k := range n {
+		key, capsule := pub.Encapsulate()
+		done := make(chan error, 1)
+		go func() { _, err := b.Open(ctx, capsule); done <- err }()
+		time.Sleep(time.Duration(5+k*12) * time.Millisecond)
+		if err := os.WriteFile("/sys/bus/usb/drivers/usb/unbind", []byte(usb), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err == nil {
+			t.Errorf("pull %d came too late to be in the middle", k)
+		}
+		if b.Here() {
+			t.Errorf("pull %d: it still looks plugged in", k)
+		}
+		if err := os.WriteFile("/sys/bus/usb/drivers/usb/bind", []byte(usb), 0); err != nil {
+			t.Fatal(err)
+		}
+		for until := time.Now().Add(8 * time.Second); !b.Here() && time.Now().Before(until); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if got, err := b.Open(ctx, capsule); err != nil || !bytes.Equal(got, key) {
+			t.Fatalf("after pull %d: %v", k, err)
+		}
+	}
+	t.Logf("pulled %d times in the middle of an answer, and it worked again each time", n)
 }
 
 func TestRealBrokenMessages(t *testing.T) {

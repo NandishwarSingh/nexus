@@ -9,6 +9,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  private:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: only the example settings are in here
+        run: |
+          test "$(git ls-files | grep -E '(^|/)sources[^/]*\.json$')" = deploy/sources.example.json
+          test -z "$(git ls-files | grep -E '\.(env|db|key|bit|dcp)$|(^|/)private/')"
   web:
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: web } }

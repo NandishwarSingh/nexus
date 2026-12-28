@@ -128,6 +128,9 @@ func (s server) saveNote(ctx context.Context, req *mcp.CallToolRequest, in noteI
 	if err := s.mayChange(); err != nil {
 		return nil, noteOut{}, err
 	}
+	if err := s.allowed(); err != nil {
+		return nil, noteOut{}, err
+	}
 	doc, id, err := s.SaveText(ctx, who(req), in.Title, in.Text)
 	if err != nil {
 		return nil, noteOut{}, err

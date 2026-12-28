@@ -10,9 +10,19 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/NandishwarSingh/nexus/hub/internal/fetch"
 	"github.com/NandishwarSingh/nexus/hub/internal/hub"
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
+
+// shortText cuts long text and says so, so the assistant knows there is more it didn't see.
+func shortText(s string, n int) string {
+	c := fetch.Cut(s, n)
+	if c == s {
+		return s
+	}
+	return c + " (cut short)"
+}
 
 func (s server) feedTools(m *mcp.Server) {
 	mcp.AddTool(m, &mcp.Tool{Name: "home_feed", Annotations: readOnly, Description: "What the owner's Home feed would show right now, and why each thing is in it."}, s.feed)
@@ -40,6 +50,7 @@ func (s server) feed(ctx context.Context, _ *mcp.CallToolRequest, in countIn) (*
 	o := itemsOut{Items: short(l)}
 	for k, v := range l {
 		o.Items[k].Why = v.Why
+		o.Items[k].First = shortText(v.Lede, 600)
 	}
 	return nil, o, err
 }

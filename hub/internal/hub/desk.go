@@ -24,7 +24,7 @@ import (
 
 // NewLink ties a thing to another one. Source is where it says so.
 type NewLink struct {
-	To     string `json:"to" jsonschema:"the name of the other thing; it is added when it isn't on the map yet"`
+	To     string `json:"to" jsonschema:"the name of the other thing; it has to be on the map already"`
 	How    string `json:"how" jsonschema:"what joins them, in a few plain words that read from the first to the second"`
 	Source string `json:"source" jsonschema:"the web address that says so, or the id of an item here in square brackets"`
 }
@@ -108,7 +108,13 @@ func (h *Hub) AddThing(ctx context.Context, who, name, kind, about string, links
 		if err != nil {
 			return "", 0, err
 		}
-		b := node(to, "Thing", "")
+		b, _ := h.exactly(ctx, to)
+		if b == "" {
+			if strings.EqualFold(to, name) {
+				return "", 0, errors.New("a thing can't be tied to itself")
+			}
+			return "", 0, fmt.Errorf("%q isn't on the map yet and has to be added first", to)
+		}
 		if a == b {
 			return "", 0, errors.New("a thing can't be tied to itself")
 		}
@@ -252,6 +258,13 @@ func (h *Hub) GrowThing(ctx context.Context, who, name string) (string, int64, e
 			return "", 0, err
 		}
 	}
+	var wasLooked int64
+	var wasAbout string
+	if !fresh {
+		if err := h.DB.QueryRowContext(ctx, `SELECT looked, about FROM nodes WHERE id = ?`, id).Scan(&wasLooked, &wasAbout); err != nil {
+			return "", 0, err
+		}
+	}
 	since := time.Now().Unix()
 	n, err := h.Graph.Look(ctx, id)
 	if fresh && (err != nil || n == 0) {
@@ -269,7 +282,7 @@ func (h *Hub) GrowThing(ctx context.Context, who, name string) (string, int64, e
 	if fresh {
 		back = append(back, step(`DELETE FROM nodes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM links WHERE a = nodes.id OR b = nodes.id)`, id))
 	} else {
-		back = append(back, step(`UPDATE nodes SET looked = 0 WHERE id = ?`, id))
+		back = append(back, step(`UPDATE nodes SET looked = ?, about = ? WHERE id = ?`, wasLooked, wasAbout, id))
 	}
 	say := fmt.Sprintf("Looked up %s and added %s", label, count(n, "link", "links"))
 	c, err := h.change(ctx, who, "map_grow", say, nil, back)
@@ -441,15 +454,15 @@ func (h *Hub) AddPage(ctx context.Context, who, raw, topic string) (View, int64,
 	}
 	id := store.ID(store.Canonical(raw))
 	var kept, mine, fit int
-	var refused string
-	had := h.DB.QueryRowContext(ctx, `SELECT kept, mine, fit, refused FROM items WHERE id = ?`, id).Scan(&kept, &mine, &fit, &refused) == nil
+	var refused, readState, why string
+	had := h.DB.QueryRowContext(ctx, `SELECT kept, mine, fit, refused, read_state, why FROM items WHERE id = ?`, id).Scan(&kept, &mine, &fit, &refused, &readState, &why) == nil
 	v, err := h.AddLink(ctx, raw, topic)
 	if err != nil {
 		return View{}, 0, err
 	}
 	back := step(`DELETE FROM items WHERE id = ?`, v.ID)
 	if had {
-		back = step(`UPDATE items SET kept = ?, mine = ?, fit = ?, refused = ? WHERE id = ?`, kept, mine, fit, refused, v.ID)
+		back = step(`UPDATE items SET kept = ?, mine = ?, fit = ?, refused = ?, read_state = ?, why = ? WHERE id = ?`, kept, mine, fit, refused, readState, why, v.ID)
 	}
 	c, err := h.change(ctx, who, "add_page", fmt.Sprintf("Added %q", v.Title), []Step{step(`UPDATE items SET why = 'Your assistant added this.' WHERE id = ? AND source IS NULL`, v.ID)}, []Step{back})
 	return v, c, err
@@ -545,12 +558,14 @@ func (h *Hub) AddSource(ctx context.Context, who string, s store.Source) (string
 		}
 	}
 	var id int64
-	var off bool
-	switch err := h.DB.QueryRowContext(ctx, `SELECT id, off FROM sources WHERE url = ?`, s.URL).Scan(&id, &off); {
-	case err == nil && !off:
+	var off, paused int
+	var next int64
+	var oldTopic string
+	switch err := h.DB.QueryRowContext(ctx, `SELECT id, off, paused, next_at, topic FROM sources WHERE url = ?`, s.URL).Scan(&id, &off, &paused, &next, &oldTopic); {
+	case err == nil && off == 0:
 		return "", none, 0, errors.New("it's followed already")
 	case err == nil:
-		return h.sourced(ctx, who, id, "add_source", "Follows "+s.Title+" again", []Step{step(`UPDATE sources SET off = 0, paused = 0, next_at = 0, topic = ? WHERE id = ?`, t.ID, id)}, []Step{step(`UPDATE sources SET off = 1 WHERE id = ?`, id)}, true)
+		return h.sourced(ctx, who, id, "add_source", "Follows "+s.Title+" again", []Step{step(`UPDATE sources SET off = 0, paused = 0, next_at = 0, topic = ? WHERE id = ?`, t.ID, id)}, []Step{step(`UPDATE sources SET off = ?, paused = ?, next_at = ?, topic = ? WHERE id = ?`, off, paused, next, oldTopic, id)}, true)
 	case !errors.Is(err, sql.ErrNoRows):
 		return "", none, 0, err
 	}
@@ -559,7 +574,8 @@ func (h *Hub) AddSource(ctx context.Context, who string, s store.Source) (string
 	}
 	return h.sourced(ctx, who, id, "add_source", fmt.Sprintf("Started following %s for %s", s.Title, t.Name),
 		[]Step{step(`INSERT INTO sources (id, kind, url, title, topic, every, found_by, trial_until, must, never, since) VALUES (?, ?, ?, ?, ?, ?, 'assistant', ?, ?, ?, unixepoch())`, id, s.Kind, s.URL, s.Title, t.ID, cmp.Or(store.Every[s.Kind], 14400), time.Now().AddDate(0, 0, 14).Unix(), s.Must, s.Never)},
-		[]Step{step(`UPDATE sources SET off = 1, paused = 1 WHERE id = ?`, id)}, true)
+		// What it brought in stays, and needs its source.
+		[]Step{step(`UPDATE sources SET off = 1, paused = 1 WHERE id = ?`, id), step(`DELETE FROM sources WHERE id = ? AND NOT EXISTS (SELECT 1 FROM items WHERE source = sources.id)`, id)}, true)
 }
 
 func (h *Hub) sourced(ctx context.Context, who string, id int64, tool, say string, do, back []Step, check bool) (string, SourceView, int64, error) {
@@ -594,9 +610,18 @@ func (h *Hub) ChangeSource(ctx context.Context, who string, id int64, what, must
 	}
 	switch what {
 	case "pause":
-		return h.sourced(ctx, who, id, "change_source", "Paused "+s.Title, []Step{step(`UPDATE sources SET off = 1, paused = 1 WHERE id = ?`, id)}, []Step{step(`UPDATE sources SET off = 0, paused = 0 WHERE id = ?`, id)}, false)
+		var off, paused int
+		if err := h.DB.QueryRowContext(ctx, `SELECT off, paused FROM sources WHERE id = ?`, id).Scan(&off, &paused); err != nil {
+			return "", s, 0, err
+		}
+		return h.sourced(ctx, who, id, "change_source", "Paused "+s.Title, []Step{step(`UPDATE sources SET off = 1, paused = 1 WHERE id = ?`, id)}, []Step{step(`UPDATE sources SET off = ?, paused = ? WHERE id = ?`, off, paused, id)}, false)
 	case "resume":
-		return h.sourced(ctx, who, id, "change_source", "Took up "+s.Title+" again", []Step{step(`UPDATE sources SET off = 0, paused = 0, next_at = 0 WHERE id = ?`, id)}, []Step{step(`UPDATE sources SET off = 1, paused = 1 WHERE id = ?`, id)}, false)
+		var off, paused int
+		var next int64
+		if err := h.DB.QueryRowContext(ctx, `SELECT off, paused, next_at FROM sources WHERE id = ?`, id).Scan(&off, &paused, &next); err != nil {
+			return "", s, 0, err
+		}
+		return h.sourced(ctx, who, id, "change_source", "Took up "+s.Title+" again", []Step{step(`UPDATE sources SET off = 0, paused = 0, next_at = 0 WHERE id = ?`, id)}, []Step{step(`UPDATE sources SET off = ?, paused = ?, next_at = ? WHERE id = ?`, off, paused, next, id)}, false)
 	case "filter":
 		if s.By == "owner" {
 			return "", s, 0, errors.New("the owner's own list says what this source may bring, so that can't be changed here. It can be paused")
@@ -632,15 +657,29 @@ func (h *Hub) TryTopic(ctx context.Context, who, name, about, because string) (s
 		return none, 0, fmt.Errorf("%s is a topic already", t.Name)
 	}
 	id := "t-" + store.ID(strings.ToLower(name))[:8]
+	var wasWeight float64
+	var wasAbout string
+	err = h.DB.QueryRowContext(ctx, `SELECT weight, about FROM topics WHERE id = ?`, id).Scan(&wasWeight, &wasAbout)
+	had := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return none, 0, err
+	}
+	back := []Step{
+		step(`UPDATE sources SET off = 1 WHERE topic = ?`, id), step(`UPDATE topics SET weight = 0 WHERE id = ?`, id),
+		step(`DELETE FROM topics WHERE id = ? AND NOT EXISTS (SELECT 1 FROM items WHERE topic = topics.id) AND NOT EXISTS (SELECT 1 FROM sources WHERE topic = topics.id)`, id),
+	}
+	if had {
+		back = []Step{step(`UPDATE topics SET weight = ?, about = ? WHERE id = ?`, wasWeight, wasAbout, id)}
+	}
 	node, _ := h.exactly(ctx, name)
-	_, err = h.change(ctx, who, "add_topic", "Made the topic "+name,
+	c, err := h.change(ctx, who, "add_topic", "Made the topic "+name,
 		[]Step{step(`INSERT INTO topics (id, name, about, node, slot, because, since, place) VALUES (?, ?, ?, ?, 'new', ?, ?, 90) ON CONFLICT (id) DO UPDATE SET weight = 1, about = excluded.about`, id, name, about, node, because, time.Now().Unix())},
-		[]Step{step(`UPDATE sources SET off = 1 WHERE topic = ?`, id), step(`UPDATE topics SET weight = 0 WHERE id = ?`, id)})
+		back)
 	if err != nil {
 		return none, 0, err
 	}
 	t, err := h.topic(ctx, id)
-	return t, 0, err
+	return t, c, err
 }
 
 // TurnTopic makes a topic come up more or less often, or stops it for now.
@@ -660,13 +699,21 @@ func (h *Hub) TurnTopic(ctx context.Context, who, name, how string) (string, int
 		return "", 0, err
 	}
 	weigh := func(by float64, say string) (string, int64, error) {
+		back := []Step{locked(`DELETE FROM prefs WHERE k = ?`, "weight:"+t.ID)}
+		if was.Valid {
+			back = []Step{locked(`INSERT INTO prefs (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, "weight:"+t.ID, fmt.Sprint(was.Float64))}
+		}
 		c, err := h.change(ctx, who, "change_topic", say, []Step{locked(`INSERT INTO prefs (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, "weight:"+t.ID, fmt.Sprint(min(1.5, max(-2.1, was.Float64+by))))},
-			[]Step{locked(`INSERT INTO prefs (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`, "weight:"+t.ID, fmt.Sprint(was.Float64))})
+			back)
 		return say, c, err
 	}
 	mute := func(on bool, say string) (string, int64, error) {
 		set := `INSERT INTO topic_prefs (topic, muted) VALUES (?, ?) ON CONFLICT (topic) DO UPDATE SET muted = excluded.muted`
-		c, err := h.change(ctx, who, "change_topic", say, []Step{locked(set, t.ID, on)}, []Step{locked(set, t.ID, muted.Bool)})
+		back := []Step{locked(`DELETE FROM topic_prefs WHERE topic = ?`, t.ID)}
+		if muted.Valid {
+			back = []Step{locked(set, t.ID, muted.Bool)}
+		}
+		c, err := h.change(ctx, who, "change_topic", say, []Step{locked(set, t.ID, on)}, back)
 		return say, c, err
 	}
 	switch how {

@@ -422,7 +422,7 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 	m, skip, off := h.past(ctx, line, now)
 	songs, marks := h.songTaste(ctx, now), h.marksNow(ctx)
 	due := func(id string) bool { return songs.due[id] && !slices.Contains(line.ids, id) }
-	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR kind NOT IN ('article', 'post')) AND kind NOT IN ('radio', 'short') AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
+	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR source IS NULL OR kind NOT IN ('article', 'post')) AND kind NOT IN ('radio', 'short') AND `+ready+` ORDER BY date DESC LIMIT 5000`, now.Add(-45*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -479,12 +479,7 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 			}
 			told[i.Topic] = append(told[i.Topic], i.Title)
 		}
-		d := time.Unix(i.Date, 0)
-		if i.Kept {
-			// Hand-picked things don't grow old, they take their turn.
-			d = now.Add(-5 * 24 * time.Hour)
-		}
-		thing := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes, Weight: t.Weight}
+		thing := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: counts(i, now), Views: i.Views, Likes: i.Likes, Weight: t.Weight}
 		v := h.view(i, ts, false)
 		v.Bundle = bundles[i.ID]
 		if v.Fresh == "" && fresh[i.Source.Int64] {
@@ -674,8 +669,7 @@ func (h *Hub) Songs(ctx context.Context, n int) ([]View, error) {
 		if m.Votes[v.ID] == "down" || slices.Contains(m.Muted, v.Topic) {
 			continue
 		}
-		at, _ := time.Parse(time.RFC3339, v.Date)
-		x := rank.Score(rank.Thing{ID: v.ID, Topic: v.Topic, Source: v.By, Kind: "song", Date: at, Views: v.Views, Likes: v.Likes, Own: v.Lib != nil}, taste, now, r)
+		x := rank.Score(rank.Thing{ID: v.ID, Topic: v.Topic, Source: v.By, Kind: "song", Date: now, Views: v.Views, Likes: v.Likes, Own: v.Lib != nil}, taste, now, r)
 		s = append(s, scored{v, x})
 	}
 	slices.SortFunc(s, func(a, b scored) int { return cmp.Compare(b.s, a.s) })
@@ -797,4 +791,26 @@ func (h *Hub) ownForFeed(ctx context.Context, seen []string) []View {
 		}
 	}
 	return out
+}
+
+// counts is the day a thing's age is counted from.
+func counts(i store.Item, now time.Time) time.Time {
+	d := time.Unix(i.Date, 0)
+	later := func(o time.Time) {
+		if o.After(d) {
+			d = o
+		}
+	}
+	switch {
+	case i.Kept:
+		// Hand-picked things don't grow old, they take their turn.
+		return now.AddDate(0, 0, -5)
+	case !i.Source.Valid:
+		// What was looked for is new on the day it was found, however old it is.
+		later(time.Unix(i.Added, 0))
+	}
+	if i.Kind == "song" {
+		later(now.AddDate(0, 0, -60))
+	}
+	return d
 }

@@ -49,7 +49,7 @@ func (h *Hub) Mixes(ctx context.Context) ([]Playlist, error) {
 	taste := rank.Taste{Item: st.factors()}
 	score := map[string]float64{}
 	for _, i := range all {
-		score[i.ID] = rank.Score(rank.Thing{ID: i.ID, Kind: "song", Date: time.Unix(i.Date, 0).AddDate(0, 6, 0), Views: i.Views, Likes: i.Likes}, taste, now, r)
+		score[i.ID] = rank.Score(rank.Thing{ID: i.ID, Kind: "song", Date: now, Views: i.Views, Likes: i.Likes}, taste, now, r)
 	}
 	var out []Playlist
 	put := func(id, name, about string, l []store.Item) {

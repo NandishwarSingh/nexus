@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/hub"
 	"github.com/NandishwarSingh/nexus/hub/internal/library"
 	"github.com/NandishwarSingh/nexus/hub/internal/mcpd"
+	"github.com/NandishwarSingh/nexus/hub/internal/safehttp"
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 	"github.com/NandishwarSingh/nexus/hub/internal/vault"
 )
@@ -255,6 +257,62 @@ func (s *site) reload() {
 	if err := s.hub.Graph.Reload(s.ctx); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// quietFetch keeps a source check from going out to the internet or touching the real rows.
+func (s *site) quietFetch() {
+	s.t.Helper()
+	db, err := store.Open(s.ctx, filepath.Join(s.t.TempDir(), "quiet.db"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { db.Close() })
+	s.hub.Fetch.DB = db
+}
+
+type pageTrip func(*http.Request) (*http.Response, error)
+
+func (f pageTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// fakePage answers every web page request with this HTML instead of going out.
+func (s *site) fakePage(html string) {
+	s.t.Helper()
+	old := safehttp.Client.Transport
+	safehttp.Client.Transport = pageTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": {"text/html; charset=utf-8"}},
+			Body:       io.NopCloser(strings.NewReader(html)),
+			Request:    r,
+		}, nil
+	})
+	s.t.Cleanup(func() { safehttp.Client.Transport = old })
+}
+
+// fakeWikidata answers lookup requests with one thing and one link between them.
+func (s *site) fakeWikidata() {
+	s.t.Helper()
+	const entities = `{"Entities":{"Q123":{"ID":"Q123","Labels":{"en":{"Value":"New Thing"}},"Descriptions":{"en":{"Value":"a thing"}},"Claims":{"P57":[{"Rank":"normal","Mainsnak":{"Datavalue":{"Value":{"ID":"Q456"}}}}]}},"Q456":{"ID":"Q456","Labels":{"en":{"Value":"Other Thing"}},"Descriptions":{"en":{"Value":"other"}},"Claims":{}}}}`
+	const search = `{"Search":[{"ID":"Q123","Label":"New Thing","Description":"a thing"}]}`
+	const sparql = `{"Results":{"Bindings":[]}}`
+	old := safehttp.Client.Transport
+	safehttp.Client.Transport = pageTrip(func(r *http.Request) (*http.Response, error) {
+		body := entities
+		if r.URL.Host == "query.wikidata.org" {
+			body = sparql
+		} else if r.URL.Query().Get("action") == "wbsearchentities" {
+			body = search
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    r,
+		}, nil
+	})
+	s.t.Cleanup(func() { safehttp.Client.Transport = old })
 }
 
 func (s *site) setPref(k, v string) {

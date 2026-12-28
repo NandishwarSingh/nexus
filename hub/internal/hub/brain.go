@@ -173,8 +173,12 @@ func (m marksOf) onto(v *View, t *rank.Thing) {
 	if !ok {
 		return
 	}
-	if v.Note == "" && p.fit >= 8 {
-		v.Note = p.why
+	if p.fit >= 8 {
+		v.Note = cmp.Or(v.Note, p.why)
+		// A thing this close to the owner's taste isn't buried because it's from last year.
+		if fresh := time.Now().AddDate(0, 0, -12); t.Date.Before(fresh) {
+			t.Date = fresh
+		}
 	}
 	if what := m.aims[p.aim]; what != "" && p.fit >= 5 {
 		v.Aim, t.Aim = &AimRef{p.aim, what, p.help}, true

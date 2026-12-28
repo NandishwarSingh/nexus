@@ -27,7 +27,7 @@ func withSongs(t *testing.T) (*site, map[string]string) {
 	for m, mood := range []string{"slow", "fast"} {
 		for k := range 10 {
 			yt := fmt.Sprintf("%s_______%d", mood[:3], k)
-			i := store.Item{Kind: "song", Topic: "music", Title: strings.Repeat(string(rune('A'+k)), 4) + " " + mood, By: fmt.Sprintf("Singer %d", m*10+k), Site: "YouTube", URL: "https://youtube.com/watch?v=" + yt, YT: yt, Date: time.Now().AddDate(0, -k-1, 0).Unix(), Views: 5e6, Likes: 1e5, Len: 200}
+			i := store.Item{Kind: "song", Topic: "music", Title: strings.Repeat(string(rune('A'+k)), 4) + " " + mood, By: fmt.Sprintf("Singer %d", m*10+k), Site: "YouTube", URL: "https://youtube.com/watch?v=" + yt, YT: yt, Date: time.Now().AddDate(-k, -1, 0).Unix(), Views: 5e6, Likes: 1e5, Len: 200}
 			if _, err := s.hub.DB.Put(ctx, i); err != nil {
 				t.Fatal(err)
 			}
@@ -35,6 +35,9 @@ func withSongs(t *testing.T) (*site, map[string]string) {
 				t.Fatal(err)
 			}
 			ids[fmt.Sprint(mood, k)] = i.ID
+			if _, err := s.hub.DB.Exec(`INSERT INTO alike_asked (yt, at, n) VALUES (?, unixepoch(), 10)`, yt); err != nil {
+				t.Fatal(err)
+			}
 			for place := range 10 {
 				other := fmt.Sprintf("%s_______%d", mood[:3], (k+place)%10)
 				if _, err := s.hub.DB.Exec(`INSERT INTO alike (yt, place, other, title, by, views, likes, len) VALUES (?,?,?,?,?,1,1,200)`, yt, place, other, "x", ""); err != nil {
@@ -162,6 +165,29 @@ func TestWhatPlaysNextIsAlike(t *testing.T) {
 		}
 	}
 	s.want(404, s.ask("GET", "/api/after/nothing", nil))
+}
+
+func TestOldThingsThatWereLookedForComeUp(t *testing.T) {
+	s, _ := withSongs(t)
+	old := time.Now().AddDate(-13, 0, 0).Unix()
+	for k := range 9 {
+		i := store.Item{Kind: "video", Topic: "boats", Title: fmt.Sprintf("Old boat %d", k), By: fmt.Sprintf("Archive %d", k), Site: "YouTube", URL: fmt.Sprintf("https://youtube.com/watch?v=oldb%d", k), YT: fmt.Sprintf("oldb%07d", k), Date: old, Views: 1e5, Likes: 5e3, Len: 600}
+		if _, err := s.hub.DB.Put(context.Background(), i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.hub.DB.Exec(`UPDATE items SET fit = 1, img_state = 'ok'`); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, v := range s.list("/api/feed?n=20") {
+		if strings.HasPrefix(v.Title, "Old boat") {
+			seen++
+		}
+	}
+	if seen == 0 {
+		t.Error("none of them is among the first twenty")
+	}
 }
 
 type answers func(*http.Request) string

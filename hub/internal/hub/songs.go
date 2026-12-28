@@ -490,7 +490,8 @@ func (h *Hub) afterSong(ctx context.Context, i store.Item, n int) ([]View, error
 		if !near.Knows(i.ID) && x.Topic == i.Topic {
 			c = max(c, 0.25)
 		}
-		s := math.Pow(rank.Score(rank.Thing{ID: x.ID, Kind: "song", Date: time.Unix(x.Date, 0).AddDate(0, 6, 0), Views: x.Views, Likes: x.Likes}, taste, now, r), 0.6)
+		// How old a song is doesn't matter here.
+		s := math.Pow(rank.Score(rank.Thing{ID: x.ID, Kind: "song", Date: now, Views: x.Views, Likes: x.Likes}, taste, now, r), 0.6)
 		l = append(l, next{h.view(x, ts, false), s * math.Exp(5*c)})
 	}
 	slices.SortFunc(l, func(a, b next) int { return int(math.Copysign(1, b.s-a.s)) })

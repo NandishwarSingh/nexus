@@ -139,7 +139,8 @@ func (s server) item(ctx context.Context, _ *mcp.CallToolRequest, in byID) (*mcp
 	if err != nil {
 		return nil, itemOut{}, errors.New("no item with that id")
 	}
-	o := itemOut{item: short([]hub.View{v})[0], Text: v.Text, Why: v.Why}
+	o := itemOut{item: short([]hub.View{v})[0], Text: shortText(v.Text, 12000), Why: v.Why}
+	o.First = shortText(v.Lede, 600)
 	for _, x := range c {
 		o.Comments = append(o.Comments, map[string]string{"who": x.Who, "text": x.Text})
 	}
@@ -231,6 +232,9 @@ func (s server) file(_ context.Context, req *mcp.CallToolRequest, in readIn) (*m
 }
 
 func (s server) look(_ context.Context, _ *mcp.CallToolRequest, in nameIn) (*mcp.CallToolResult, said, error) {
+	if err := s.mayChange(); err != nil {
+		return nil, said{}, err
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len(in.Name) > 120 {
 		return nil, said{}, errors.New("name one thing")

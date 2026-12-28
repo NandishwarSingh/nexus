@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
 var readTools = []string{
@@ -144,9 +146,6 @@ func TestChangesTurnedOffRefusesChanges(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, text, failed := s.call(c.name, c.args)
 			if !failed {
-				if c.name == "look_for" {
-					t.Skip("bug: look_for adds a goal while mcp-change is off")
-				}
 				t.Fatalf("%s changed something while mcp-change was off: %s", c.name, text)
 			}
 			if !strings.Contains(text, "turned off changes") {
@@ -215,9 +214,6 @@ func TestOwnAndFileSwitches(t *testing.T) {
 		t.Run("mcp off "+c.name, func(t *testing.T) {
 			_, text, failed := s.call(c.name, c.args)
 			if !failed {
-				if c.name == "save_note" {
-					t.Skip("bug: save_note saves a file while mcp is off")
-				}
 				t.Fatalf("%s answered with mcp off: %s", c.name, text)
 			}
 			if !strings.Contains(text, "turned off reading") {
@@ -279,6 +275,21 @@ func (s *site) applyChange(t *testing.T, tool string, args any, phrase string) i
 		t.Fatalf("changes doesn't list %d: %s", out.Change, listText)
 	}
 	return out.Change
+}
+
+func (s *site) applyGrow(t *testing.T, name string) int64 {
+	t.Helper()
+	res, text, failed := s.call("map_grow", map[string]any{"names": []string{name}})
+	if failed {
+		t.Fatalf("map_grow failed: %s", text)
+	}
+	out := decodeOut[struct {
+		Did []saidOut `json:"did"`
+	}](t, res)
+	if len(out.Did) == 0 || out.Did[0].Change == 0 {
+		t.Fatalf("map_grow gave no change number: %s", text)
+	}
+	return out.Did[0].Change
 }
 
 func (s *site) undoChange(t *testing.T, id int64) {
@@ -406,11 +417,52 @@ func TestChangesAndUndo(t *testing.T) {
 			}
 			s.undoAgain(t, id)
 		})
+
+		t.Run("change_topic "+c.do+" without a saved weight", func(t *testing.T) {
+			s := open(t)
+			before := s.vaultState("prefs")
+			id := s.applyChange(t, "change_topic", map[string]any{"topic": "boats", "do": c.do}, c.phrase)
+			s.undoChange(t, id)
+			if after := s.vaultState("prefs"); after != before {
+				t.Fatalf("undo changed prefs:\n%s\nwant:\n%s", after, before)
+			}
+			s.undoAgain(t, id)
+		})
+	}
+
+	for _, c := range []struct {
+		do, phrase string
+	}{
+		{"stop", "Stopped showing Boats"},
+		{"start", "Shows Boats again"},
+	} {
+		t.Run("change_topic "+c.do+" without saved topic prefs", func(t *testing.T) {
+			s := open(t)
+			before := s.vaultState("prefs", "topic_prefs")
+			id := s.applyChange(t, "change_topic", map[string]any{"topic": "boats", "do": c.do}, c.phrase)
+			s.undoChange(t, id)
+			if after := s.vaultState("prefs", "topic_prefs"); after != before {
+				t.Fatalf("undo changed topic prefs:\n%s\nwant:\n%s", after, before)
+			}
+			s.undoAgain(t, id)
+		})
 	}
 
 	t.Run("change_source pause", func(t *testing.T) {
 		s := open(t)
 		s.exec(`INSERT INTO sources (id, kind, url, title, topic, found_by, next_at) VALUES (1, 'feed', 'https://feed.example/a', 'Boat Feed', 'boats', 'owner', 1700000000)`)
+		before := s.state()
+		id := s.applyChange(t, "change_source", map[string]any{"id": 1, "do": "pause"}, "Paused Boat Feed")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("change_source pause one already off", func(t *testing.T) {
+		s := open(t)
+		s.exec(`INSERT INTO sources (id, kind, url, title, topic, found_by, off, paused, next_at) VALUES (1, 'feed', 'https://feed.example/a', 'Boat Feed', 'boats', 'owner', 1, 0, 1700000000)`)
 		before := s.state()
 		id := s.applyChange(t, "change_source", map[string]any{"id": 1, "do": "pause"}, "Paused Boat Feed")
 		s.undoChange(t, id)
@@ -428,8 +480,70 @@ func TestChangesAndUndo(t *testing.T) {
 		s.undoChange(t, id)
 		s.undoAgain(t, id)
 		if after := s.state(); after != before {
-			t.Skip("bug: undo of change_source resume leaves next_at at 0 instead of restoring it")
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
 		}
+	})
+
+	t.Run("add_source new", func(t *testing.T) {
+		s := open(t)
+		s.quietFetch()
+		before := s.state()
+		id := s.applyChange(t, "add_source", map[string]any{"kind": "feed", "url": "https://feed.example/new", "title": "New Feed", "topic": "boats"}, "Started following New Feed")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("add_source again", func(t *testing.T) {
+		s := open(t)
+		s.quietFetch()
+		s.exec(`INSERT INTO sources (id, kind, url, title, topic, found_by, off, paused, next_at) VALUES (1, 'feed', 'https://feed.example/a', 'Boat Feed', 'boats', 'owner', 1, 1, 1700000000)`)
+		before := s.state()
+		id := s.applyChange(t, "add_source", map[string]any{"kind": "feed", "url": "https://feed.example/a", "title": "Boat Feed", "topic": "boats"}, "Follows Boat Feed again")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("add_topic", func(t *testing.T) {
+		s := open(t)
+		before := s.state()
+		id := s.applyChange(t, "add_topic", map[string]any{"name": "Fishing", "about": "Things about fishing and boats"}, "Made the topic Fishing")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("map_grow new thing", func(t *testing.T) {
+		s := open(t)
+		s.fakeWikidata()
+		before := s.state()
+		id := s.applyGrow(t, "New Thing")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("map_grow thing already looked at", func(t *testing.T) {
+		s := open(t)
+		s.fakeWikidata()
+		s.exec(`INSERT INTO nodes (id, label, kind, looked) VALUES ('n-old', 'New Thing', 'Thing', 123)`)
+		s.reload()
+		before := s.state()
+		id := s.applyGrow(t, "New Thing")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
 	})
 
 	t.Run("change_work", func(t *testing.T) {
@@ -443,6 +557,35 @@ func TestChangesAndUndo(t *testing.T) {
 		}, `Set "New Film" right in the library`)
 		s.undoChange(t, id)
 		if after := s.state(tables...); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	const page = `<!doctype html><html><head><title>Boat Page</title></head><body><article><h1>Boat Page</h1><p>Boats sit in the quiet harbor every morning while the people who live there mend their nets and talk about the weather and the water and the long trip north. It is a good life by the sea, with salt in the air and stories told each evening.</p></article></body></html>`
+
+	t.Run("add_page new", func(t *testing.T) {
+		s := open(t)
+		s.fakePage(page)
+		before := s.state()
+		id := s.applyChange(t, "add_page", map[string]any{"url": "https://example.org/page", "topic": "boats"}, "Added")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
+			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
+		}
+		s.undoAgain(t, id)
+	})
+
+	t.Run("add_page existing", func(t *testing.T) {
+		s := open(t)
+		s.fakePage(page)
+		raw := "https://example.org/page"
+		now := time.Now().Unix()
+		s.exec(`INSERT INTO items (id, topic, kind, title, by, site, url, date, added, lede, body, read_state, kept, fit, mine, refused, why) VALUES (?, 'boats', 'article', 'Old Page', 'Someone', 'example.org', ?, ?, ?, 'old lede', 'old body', 'short', 1, 1, 0, '', 'old why')`, store.ID(store.Canonical(raw)), raw, now, now)
+		before := s.state()
+		id := s.applyChange(t, "add_page", map[string]any{"url": raw, "topic": "boats"}, "Added")
+		s.undoChange(t, id)
+		if after := s.state(); after != before {
 			t.Fatalf("undo changed the rows:\n%s\nwant:\n%s", after, before)
 		}
 		s.undoAgain(t, id)
@@ -481,9 +624,6 @@ func TestMapAddRefusesBadLinks(t *testing.T) {
 			s := open(t)
 			_, text, failed := s.call("map_add", c.args)
 			if !failed {
-				if c.name == "target does not exist" {
-					t.Skip("bug: map_add adds a link to a name that is not on the map instead of refusing it")
-				}
 				t.Fatalf("map_add accepted a link with %s: %s", c.name, text)
 			}
 		})
@@ -529,7 +669,7 @@ func TestFeedTextStaysJSONAndIsCut(t *testing.T) {
 			t.Fatalf("home_feed items: %+v", out.Items)
 		}
 		if n := utf8.RuneCountInString(out.Items[0].First); n >= 20000 {
-			t.Skipf("bug: home_feed returns all %d letters of an item's text without cutting it", n)
+			t.Fatalf("home_feed returns all %d letters of an item's text without cutting it", n)
 		}
 	})
 
@@ -542,7 +682,7 @@ func TestFeedTextStaysJSONAndIsCut(t *testing.T) {
 			Text string `json:"text"`
 		}](t, res)
 		if n := utf8.RuneCountInString(out.Text); n >= 20000 {
-			t.Skipf("bug: read_item returns all %d letters of an item's text without cutting it", n)
+			t.Fatalf("read_item returns all %d letters of an item's text without cutting it", n)
 		}
 	})
 }

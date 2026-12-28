@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -19,11 +20,18 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
+// wellKnown are two addresses that answer day and night, with the names on their certificates.
+var wellKnown = map[string]string{"1.1.1.1:443": "one.one.one.one", "9.9.9.9:443": "dns.quad9.net"}
+
 // Online asks two well-known addresses, so an internet that is off for the night isn't taken for broken sources.
+// They have to prove who they are: the login page of a Wi-Fi answers for everyone.
 func Online(ctx context.Context) bool {
-	for _, a := range []string{"1.1.1.1:443", "9.9.9.9:443"} {
-		d := net.Dialer{Timeout: 4 * time.Second}
-		if c, err := d.DialContext(ctx, "tcp", a); err == nil {
+	for a, name := range wellKnown {
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 4 * time.Second}, Config: &tls.Config{ServerName: name}}
+		ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		c, err := d.DialContext(ctx, "tcp", a)
+		cancel()
+		if err == nil {
 			c.Close()
 			return true
 		}

@@ -80,7 +80,7 @@ export function ListGrid() {
   return (
     <>
       {lists.length ? <div className="nx-grid" data-kind="songs">{lists.map(tile)}</div> : <EmptyState title="No playlists yet" description="Make one here, or tap the list button on any song." />}
-      <p className="nx-pad"><Button variant="secondary" startIcon={<I.Plus size={18} />} onClick={() => setMaking(true)}>New playlist</Button></p>
+      <p className="nx-lib__make"><Button variant="secondary" startIcon={<I.Plus size={18} />} onClick={() => setMaking(true)}>New playlist</Button></p>
       {mixes.length > 0 && <><h2 className="nx-lib__sub">Made for today</h2><div className="nx-grid" data-kind="songs">{mixes.map(tile)}</div></>}
       <Name open={making} close={() => setMaking(false)} title="New playlist" done={async (name) => { const p = await api<List>("POST", "playlists", { Name: name, Items: [] }); void fetchLists(); go(`/list/${p.id}`); }} />
     </>
@@ -150,7 +150,7 @@ export function ListPage({ id }: { id: string }) {
   const look = () => read<List>(`playlists/${id}`).then((p) => { setIds(learn(p.songs)); setL(p); }, (e: Error) => setProblem(e.message));
   useEffect(() => { if (!mix) void look(); }, [id]);
   useEffect(() => { if (found) { setL(found); setIds(found.songs?.map((s) => s.id) ?? []); } }, [found]);
-  if (!l) return <main className="nx-page">{problem ? <EmptyState title="That playlist isn't here" description={problem} action={{ label: "All playlists", onClick: () => go("/library/lists") }} /> : <><Skeleton variant="rect" height={150} width={150} /><Skeleton variant="text" lines={4} /></>}</main>;
+  if (!l) return <main className="nx-page">{problem ? <EmptyState title="That playlist isn't here" description="It may have been removed." action={{ label: "All playlists", onClick: () => go("/library/lists") }} /> : <><Skeleton variant="rect" height={150} width={150} /><Skeleton variant="text" lines={4} /></>}</main>;
   const fail = (e: unknown) => { toast({ title: "That didn't work", description: (e as Error).message }); void look(); };
   const order = () => { void api("PUT", `playlists/${id}/songs`, { Items: ids }).then(() => fetchLists(), fail); };
   const out = async (s: string) => {

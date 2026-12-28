@@ -424,7 +424,7 @@ func (h *Hub) After(ctx context.Context, id string, n int) ([]View, error) {
 	switch i.Kind {
 	case "song":
 		return h.afterSong(ctx, i, n)
-	case "video", "film", "episode", "short":
+	case "video", "film", "episode", "short", "post":
 		return h.afterVideo(ctx, i, n)
 	}
 	return []View{}, nil

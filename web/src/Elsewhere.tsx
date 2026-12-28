@@ -86,9 +86,9 @@ function Result({ hit }: { hit: Hit }) {
         {plays && <span>{now && playing ? <I.Pause size={20} /> : <I.Play size={20} filled />}</span>}
       </button>
       <div><h4><button type="button" onClick={look}>{hit.title}</button></h4><p className="nx-meta">{facts.map((f, k) => <span key={k}>{f}</span>)}</p>{hit.lede && !plays && <p className="nx-hit__lede">{hit.lede}</p>}</div>
-      {state === "in" ? <Button size="sm" variant="ghost" startIcon={<I.Check size={17} />} onClick={() => go(`/item/${hit.id}`)}>In Nexus</Button>
-        : state === "follows" ? <Button size="sm" variant="ghost" disabled startIcon={<I.Check size={17} />}>Following</Button>
-        : <Button size="sm" variant="secondary" loading={state === "busy"} startIcon={<I.Plus size={17} />} onClick={() => void add()}>{hit.show ? "Follow" : "Add"}</Button>}
+      {state === "in" ? <Button size="sm" variant="ghost" startIcon={<I.Check size={17} />} onClick={() => go(`/item/${hit.id}`)}><span className="nx-hit__say">In Nexus</span></Button>
+        : state === "follows" ? <Button size="sm" variant="ghost" disabled startIcon={<I.Check size={17} />}><span className="nx-hit__say">Following</span></Button>
+        : <Button size="sm" variant="secondary" loading={state === "busy"} startIcon={<I.Plus size={17} />} onClick={() => void add()}><span className="nx-hit__say">{hit.show ? "Follow" : "Add"}</span></Button>}
     </article>
   );
 }

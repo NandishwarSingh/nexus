@@ -25,7 +25,11 @@ export function PlayerSlot({ id, feed = false }: { id: string; feed?: boolean })
   return <div ref={ref} className="nx-slot" data-feed={feed || undefined} data-sound={isSound(byId[id]) || undefined} data-cover={byId[id].kind === "song" && !byId[id].yt ? true : undefined} data-tall={byId[id].kind === "short" || undefined} />;
 }
 
-interface YTPlayer { loadVideoById(id: string): void; seekTo(s: number, ahead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void }
+interface YTPlayer {
+  loadVideoById(id: string): void; seekTo(s: number, ahead: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void;
+  getCurrentTime(): number; getDuration(): number; getVideoLoadedFraction(): number; isMuted(): boolean; mute(): void; unMute(): void;
+  loadModule(name: string): void; unloadModule(name: string): void; setOption(module: string, name: string, value: unknown): void;
+}
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 let api: Promise<any> | null = null;
 export function loadApi() {
@@ -53,7 +57,7 @@ function YouTube({ id }: { id: string }) {
       const el = document.createElement("div"); box.current.append(el);
       player.current = new YT.Player(el, {
         width: "100%", height: "100%", videoId: want.current, host: "https://www.youtube-nocookie.com",
-        playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: location.origin },
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, controls: 0, disablekb: 1, iv_load_policy: 3, origin: location.origin },
         events: {
           onStateChange: (e: { data: number }) => {
             if (e.data === 1) { misses.current = 0; setBegun(true); set({ playing: true, ended: false }); }
@@ -78,8 +82,7 @@ function YouTube({ id }: { id: string }) {
   return (
     <>
       <div ref={box} className="nx-stage__frame" hidden={failed} />
-      {/* The title up there leads away to YouTube, and from there everything that follows is YouTube's. */}
-      {!failed && begun && <button type="button" className="nx-stage__lid" data-paused={!playing || undefined} tabIndex={-1} aria-hidden="true" onClick={() => set({ playing: !get().playing })} />}
+      {!failed && begun && <Controls key={id} player={player} />}
       {failed && (
         <div className="nx-stage__fail">
           <p>YouTube won't play this one here.</p>
@@ -87,6 +90,69 @@ function YouTube({ id }: { id: string }) {
         </div>
       )}
     </>
+  );
+}
+
+const clock = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(Math.floor(s % 60)).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+
+/** Our own controls over YouTube's player. Its own lead away to what YouTube wants played next. */
+function Controls({ player }: { player: React.RefObject<YTPlayer | null> }) {
+  const playing = useStore((s) => s.playing), more = useStore((s) => s.queue.length > 0), full = useStore((s) => s.full);
+  const [t, setT] = useState({ at: 0, all: 0, got: 0 });
+  // An advert stands still in the video's own time. Its "Skip" button has to stay within reach.
+  const [still, setStill] = useState(0);
+  const [awake, setAwake] = useState(true);
+  const [quiet, setQuiet] = useState(false), [words, setWords] = useState(false);
+  const held = useRef<number | null>(null);
+  const sleep = useRef(0);
+  const wake = () => { setAwake(true); clearTimeout(sleep.current); sleep.current = window.setTimeout(() => setAwake(false), 2600); };
+  useEffect(() => { wake(); return () => clearTimeout(sleep.current); }, [playing]);
+  useEffect(() => {
+    let last = -1;
+    const look = () => {
+      const p = player.current; if (!p?.getCurrentTime) return;
+      const at = p.getCurrentTime() || 0, all = p.getDuration() || 0;
+      setStill((n) => (!get().playing || Math.abs(at - last) > 0.01 ? 0 : n + 1)); last = at;
+      setT({ at: held.current ?? at, all, got: p.getVideoLoadedFraction?.() || 0 }); setQuiet(!!p.isMuted?.());
+    };
+    look(); const n = window.setInterval(look, 250);
+    return () => clearInterval(n);
+  }, [player]);
+  // YouTube writes its captions where it also puts its title and other videos: down there is only in view while they're read.
+  const open = words && playing && !awake;
+  const flip = () => set({ playing: !get().playing });
+  const to = (s: number) => { const p = player.current; if (!p) return; const at = Math.max(0, Math.min(s, (p.getDuration() || s) - 0.5)); p.seekTo(at, true); setT((o) => ({ ...o, at })); };
+  const mute = () => { const p = player.current; if (!p) return; if (p.isMuted()) p.unMute(); else p.mute(); setQuiet(!quiet); };
+  const read = () => { const p = player.current; if (!p) return; if (words) p.unloadModule("captions"); else { p.loadModule("captions"); p.setOption("captions", "track", { languageCode: "en" }); } setWords(!words); };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || el.closest("input:not([type=range]), textarea, [contenteditable], [role=dialog], button, a")) return;
+      const p = player.current; if (!p) return;
+      const now = p.getCurrentTime();
+      const does: Record<string, () => void> = { " ": flip, k: flip, ArrowLeft: () => to(now - 5), ArrowRight: () => to(now + 5), j: () => to(now - 10), l: () => to(now + 10), m: mute, f: () => set({ full: !get().full }) };
+      if (e.key === "Escape" && get().full) return set({ full: false });
+      if (does[e.key]) { e.preventDefault(); does[e.key](); wake(); }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
+  const show = awake || !playing;
+  return (
+    <div className="nx-ctl" data-words={open || undefined} data-show={show || undefined} data-ad={still > 5 || undefined} onPointerMove={(e) => { if (e.pointerType === "mouse") wake(); }} onPointerLeave={(e) => { if (e.pointerType === "mouse" && playing) setAwake(false); }}>
+      <button type="button" className="nx-ctl__lid" tabIndex={-1} aria-hidden="true" onDoubleClick={() => set({ full: !full })}
+        onPointerUp={(e) => { if (e.pointerType === "mouse" ? e.button === 0 : show) flip(); wake(); }} />
+      <div className="nx-ctl__bar">
+        <input type="range" min={0} max={Math.max(1, t.all)} step={0.5} value={t.at} aria-label="Where it is" aria-valuetext={`${clock(t.at)} of ${clock(t.all)}`} style={{ "--at": `${(t.at / Math.max(1, t.all)) * 100}%`, "--got": `${t.got * 100}%` } as React.CSSProperties}
+          onChange={(e) => { held.current = +e.target.value; setT({ ...t, at: held.current }); wake(); }} onPointerUp={() => { if (held.current !== null) { to(held.current); held.current = null; } }} onKeyUp={() => { if (held.current !== null) { to(held.current); held.current = null; } }} />
+        <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={flip}>{playing ? <I.Pause size={24} /> : <I.Play size={24} filled />}</button>
+        {more && <button type="button" aria-label="Next" onClick={() => next()}><I.Next size={24} /></button>}
+        <button type="button" aria-label={quiet ? "Sound on" : "Sound off"} onClick={mute}>{quiet ? <I.Hush size={24} /> : <I.Sound size={24} />}</button>
+        <span>{clock(t.at)} / {clock(t.all)}</span>
+        <button type="button" aria-label="Captions" aria-pressed={words} onClick={read}><I.Words size={24} /></button>
+        <button type="button" aria-label={full ? "Leave full screen" : "Full screen"} onClick={() => set({ full: !full })}>{full ? <I.Unfill size={24} /> : <I.Fill size={24} />}</button>
+      </div>
+    </div>
   );
 }
 
@@ -216,6 +282,15 @@ export function Stage() {
   }, [now]);
 
   const mini = !rect;
+  // Full screen is the browser's own where it allows it. An iPhone doesn't, so there the player covers the page, turned on its side.
+  const full = useStore((s) => s.full);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (full) void box.current?.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) void document.exitFullscreen();
+    document.documentElement.toggleAttribute("data-full", full);
+  }, [full]);
+  useEffect(() => { const left = () => { if (!document.fullscreenElement) set({ full: false }); }; document.addEventListener("fullscreenchange", left); return () => document.removeEventListener("fullscreenchange", left); }, []);
+  useEffect(() => { if (!now) set({ full: false }); }, [now]);
   useEffect(() => {
     document.documentElement.dataset.mini = now && mini ? (isSound(byId[now]) ? "bar" : feed ? "over" : "video") : "";
   }, [now, mini, feed]);
@@ -223,7 +298,7 @@ export function Stage() {
   if (!now) return null;
   const it = byId[now];
   return (
-    <section className="nx-stage" data-mode={mini ? "mini" : "docked"} data-feed={(feed && !mini) || undefined} data-kind={it.kind} data-sound={isSound(it) || undefined} style={mini ? undefined : rect!} aria-label="Player">
+    <section ref={box} className="nx-stage" data-full={full || undefined} data-mode={mini ? "mini" : "docked"} data-feed={(feed && !mini) || undefined} data-kind={it.kind} data-sound={isSound(it) || undefined} style={mini ? undefined : rect!} aria-label="Player">
       <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}{ended && !isSound(it) && <Then />}</div>
       {mini && (
         <div className="nx-stage__bar">

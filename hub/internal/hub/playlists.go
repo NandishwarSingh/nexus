@@ -236,14 +236,27 @@ func clockSeconds(s string) int {
 	return n
 }
 
+// allSongs guesses the whole length from the songs whose length is known.
+func allSongs(length, timed, n int) int {
+	if timed == 0 {
+		return 0
+	}
+	return length * n / timed
+}
+
 func playlistCounts(ids []string, look map[string]playlistSong) (n, length int, pics []string) {
 	pics = []string{}
+	timed := 0
+	defer func() { length = allSongs(length, timed, n) }()
 	for _, id := range ids {
 		info, ok := look[id]
 		if !ok {
 			continue
 		}
 		n++
+		if info.sec > 0 {
+			timed++
+		}
 		length += info.sec
 		if info.img != "" && len(pics) < 4 {
 			pics = append(pics, info.img)
@@ -254,8 +267,13 @@ func playlistCounts(ids []string, look map[string]playlistSong) (n, length int, 
 
 func viewCounts(vs []View) (n, length int, pics []string) {
 	pics = []string{}
+	timed := 0
+	defer func() { length = allSongs(length, timed, n) }()
 	for _, v := range vs {
 		n++
+		if v.Len != "" {
+			timed++
+		}
 		length += clockSeconds(v.Len)
 		if v.Img != "" && len(pics) < 4 {
 			pics = append(pics, v.Img)

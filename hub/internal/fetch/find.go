@@ -31,7 +31,10 @@ type Found struct {
 	Feed string
 }
 
-type Place struct{ ID, Name string }
+type Place struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 var Places = []Place{
 	{"youtube", "YouTube"}, {"songs", "Songs"}, {"podcasts", "Podcasts"}, {"hackernews", "Hacker News"},
@@ -579,7 +582,12 @@ func findArxivID(s string) string {
 }
 
 func findPapers(ctx context.Context, q string) ([]Found, error) {
-	search := `all:"` + strings.ReplaceAll(q, `"`, "") + `"`
+	// Every word has to be in the paper, in any order.
+	words := strings.FieldsFunc(q, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+	if len(words) == 0 {
+		return nil, nil
+	}
+	search := "all:" + strings.Join(words, " AND all:")
 	u := papersFind + "?" + url.Values{
 		"max_results": {"10"}, "sortBy": {"relevance"}, "search_query": {search},
 	}.Encode()

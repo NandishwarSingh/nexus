@@ -19,6 +19,8 @@ export interface State extends Marks {
   queue: string[];
   /** It played to its end, and the next one waits a moment. */
   ended: boolean;
+  /** The video fills the screen. */
+  full: boolean;
   /** The song somebody is choosing a playlist for. */
   listing: string | null;
   /** Changes when the hub's lists do, so pages that show them look again. */
@@ -28,7 +30,7 @@ export interface State extends Marks {
 }
 let state: State = {
   phase: "loading", problem: "", away: false, at: "", votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {}, vault: { open: false, password: false, board: false }, claude: false,
-  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, listing: null, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
+  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, full: false, listing: null, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -137,7 +139,7 @@ let after: (id: string) => string[] | null = () => null;
 export const onAfter = (f: typeof after) => { after = f; };
 
 /** Something else follows these by itself. After a podcast or a station there is silence. */
-const goesOn = (id: string) => ["song", "video", "film", "episode", "short"].includes(byId[id].kind);
+const goesOn = (id: string) => ["song", "video", "film", "episode", "short"].includes(byId[id].kind) || (byId[id].kind === "post" && !!byId[id].src);
 /** What played since the app opened, so the line doesn't walk in circles. */
 const heard = new Set<string>();
 

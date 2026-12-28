@@ -95,6 +95,11 @@ func (h *Hub) Mixes(ctx context.Context) ([]Playlist, error) {
 				l = append(l, x)
 			}
 		}
+		// The song it's about opens it.
+		if close[i.ID] == 0 {
+			l = append(l, i)
+		}
+		close[i.ID] = 1e9
 		slices.SortFunc(l, func(a, b store.Item) int {
 			return cmp.Or(cmp.Compare(close[b.ID], close[a.ID]), strings.Compare(a.ID, b.ID))
 		})

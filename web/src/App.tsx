@@ -1,0 +1,103 @@
+import { Button, IconButton, useTheme, useToast } from "hosanna-ui";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { topics } from "./data";
+import { Ghosts, HomePage } from "./Home";
+import * as I from "./icons";
+import { ItemPage } from "./Item";
+import { FilePage, LibraryPage, WorkPage } from "./Library";
+import { LockPage } from "./Lock";
+import { MapPage } from "./Map";
+import { AddDialog, ClaudePage, SearchPage, StatusPage, TalkPage, YouPage } from "./Pages";
+import { go, useRoute } from "./route";
+import { Stage } from "./Stage";
+import { back, load, onSay, useStore } from "./store";
+import { TopicPage } from "./Topic";
+import { UploadChip, UploadPage } from "./Upload";
+
+const MAIN = [["home", "/", "Home", I.Home], ["map", "/map", "Map", I.MapIcon], ["library", "/library", "Library", I.Library], ["talk", "/talk", "Talk", I.Talk]] as const;
+const YOURS = [["you/history", "/you/history", "History", I.Clock], ["you/saved", "/you/saved", "Saved", I.Bookmark], ["claude", "/claude", "Claude", I.User], ["status", "/status", "Home lab", I.Pulse]] as const;
+
+const places = new Map<string, number>();
+
+export function App() {
+  const { page, id, query } = useRoute();
+  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "file" || page === "upload" ? "library" : page;
+  const key = `${page}/${id}?${query}`;
+  const [wide, setWide] = useState(() => innerWidth >= 1400);
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState("");
+  const { resolvedTheme, setTheme } = useTheme();
+  const muted = useStore((s) => s.muted);
+  const phase = useStore((s) => s.phase), problem = useStore((s) => s.problem), vault = useStore((s) => s.vault);
+  useStore((s) => s.rev);
+  const { toast } = useToast();
+  useEffect(() => onSay((t) => toast({ title: t })), [toast]);
+  useEffect(() => {
+    void load();
+    const f = () => { if (!document.hidden) back(); };
+    document.addEventListener("visibilitychange", f); addEventListener("online", f);
+    return () => { document.removeEventListener("visibilitychange", f); removeEventListener("online", f); };
+  }, []);
+
+  // Going back puts you where you were, a new page starts at the top.
+  useLayoutEffect(() => {
+    scrollTo(0, places.get(key) ?? 0);
+    const keep = () => places.set(key, scrollY);
+    addEventListener("scroll", keep, { passive: true });
+    return () => removeEventListener("scroll", keep);
+  }, [key]);
+  useEffect(() => { setQ(query.get("q") ?? ""); }, [query.get("q")]);
+  useEffect(() => { document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.body).backgroundColor); }, [resolvedTheme]);
+
+  const link = ([k, to, name, Icon]: readonly [string, string, string, (p: I.IconProps) => React.ReactNode]) => (
+    <a key={k} href={`#${to}`} aria-current={here === k ? "page" : undefined}><Icon strong={here === k} /><span>{name}</span></a>
+  );
+  return (
+    <div className="nx" data-menu={wide ? "wide" : "rail"} data-page={page}>
+      <a className="nx-skip" href="#main" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>("main a, main button")?.focus(); }}>Skip to content</a>
+      <header className="nx-top">
+        <span className="nx-top__menu"><IconButton variant="ghost" label="Menu" tooltip={false} aria-expanded={wide} icon={<I.Menu />} onClick={() => setWide(!wide)} /></span>
+        <a href="#/" className="nx-logo" onClick={() => { if (page === "home") { if (scrollY < 200) void load(); scrollTo({ top: 0, behavior: "smooth" }); } }}>Nexus</a>
+        <form role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) go(`/search?q=${encodeURIComponent(q.trim())}`); }}>
+          <I.Search size={19} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything" aria-label="Search everything" />
+        </form>
+        <span className="nx-top__end">
+          <UploadChip />
+          <span className="nx-top__find"><IconButton variant="ghost" label="Search" tooltip={false} icon={<I.Search />} onClick={() => go("/search")} /></span>
+          {vault.password && <IconButton variant="ghost" label={vault.open ? "Open, tap to lock" : "Locked"} tooltip={false} icon={vault.open ? <I.Unlock /> : <I.Lock />} onClick={() => go("/lock")} />}
+          <span className="nx-top__add"><IconButton variant="ghost" label="Add something" icon={<I.Plus />} onClick={() => setAdding(true)} /></span>
+          <span className="nx-top__theme"><IconButton variant="ghost" label={resolvedTheme === "dark" ? "Light theme" : "Dark theme"} tooltip={false} icon={resolvedTheme === "dark" ? <I.Sun /> : <I.Moon />} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} /></span>
+        </span>
+      </header>
+      <nav className="nx-side" aria-label="Main">
+        <div>{MAIN.map(link)}</div>
+        <div>{YOURS.map(link)}</div>
+        <div className="nx-side__topics"><h2>Topics</h2>
+          {topics.map((t) => <a key={t.id} href={`#/t/${t.id}`} aria-current={phase === "ready" && page === "t" && id === t.id ? "page" : undefined} data-muted={muted.includes(t.id) || undefined}><img src={t.img} alt="" /><span>{t.name}</span>{t.trial && <small>new</small>}</a>)}</div>
+      </nav>
+      <div className="nx-main">
+        {phase === "loading" && !["lock", "status"].includes(page) && <main className="nx-home"><div className="nx-chips" /><div className="nx-feed"><Ghosts /></div></main>}
+        {phase === "failed" && page !== "lock" && <main className="nx-page nx-locked"><I.Pulse size={34} /><h1>The home lab isn't answering</h1><p>{problem}</p><Button variant="primary" onClick={() => void load()}>Try again</Button></main>}
+        {phase === "ready" && page === "home" && <HomePage />}
+        {phase === "ready" && page === "item" && <ItemPage key={id} id={id} />}
+        {page === "t" && <TopicPage key={id} id={id} />}
+        {phase === "ready" && page === "map" && <MapPage id={id} />}
+        {phase === "ready" && page === "talk" && <TalkPage q={query.get("q") ?? ""} />}
+        {phase === "ready" && page === "you" && <YouPage tab={id} />}
+        {phase === "ready" && page === "library" && <LibraryPage tab={id} />}
+        {phase === "ready" && page === "work" && <WorkPage key={id} id={id} />}
+        {phase === "ready" && page === "file" && <FilePage key={id} id={id} at={Number(query.get("at") ?? 0)} />}
+        {phase === "ready" && page === "upload" && <UploadPage />}
+        {phase === "ready" && page === "claude" && <ClaudePage />}
+        {page === "status" && <StatusPage />}
+        {page === "lock" && <LockPage />}
+        {phase === "ready" && page === "search" && <SearchPage q={query.get("q") ?? ""} />}
+      </div>
+      <Stage />
+      <nav className="nx-bottom" aria-label="Main">
+        {MAIN.map(link)}<a href="#/you/history" aria-current={["you", "claude", "status", "lock"].includes(page) ? "page" : undefined}><I.User strong={page === "you"} /><span>You</span></a>
+      </nav>
+      <AddDialog open={adding} onOpenChange={setAdding} />
+    </div>
+  );
+}

@@ -471,12 +471,12 @@ func findHackerNews(ctx context.Context, q string) ([]Found, error) {
 }
 
 type githubItem struct {
-	FullName    string    `json:"full_name"`
-	Description string    `json:"description"`
-	HTMLURL     string    `json:"html_url"`
-	Stars       int64     `json:"stargazers_count"`
-	Language    string    `json:"language"`
-	PushedAt    time.Time `json:"pushed_at"`
+	FullName    string `json:"full_name"`
+	Description string `json:"description"`
+	HTMLURL     string `json:"html_url"`
+	Stars       int64  `json:"stargazers_count"`
+	Language    string `json:"language"`
+	PushedAt    string `json:"pushed_at"`
 	Owner       struct {
 		Login string `json:"login"`
 	} `json:"owner"`
@@ -505,8 +505,8 @@ func findGitHub(ctx context.Context, q string) ([]Found, error) {
 			lede += ", " + g.Language
 		}
 		date := int64(0)
-		if !g.PushedAt.IsZero() {
-			date = g.PushedAt.Unix()
+		if at, err := time.Parse(time.RFC3339, g.PushedAt); err == nil {
+			date = at.Unix()
 		}
 		out = append(out, Found{Item: store.Item{
 			Kind: "article", Title: Cut(title, 160), By: g.Owner.Login, Site: "GitHub",
@@ -678,7 +678,7 @@ type archiveDoc struct {
 func findArchiveQuery(q string) string {
 	var b strings.Builder
 	for _, r := range q {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' {
+		if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == ' ' {
 			b.WriteRune(r)
 		} else {
 			b.WriteRune(' ')

@@ -49,6 +49,8 @@ export const Hush = make(<path d="M4.5 9.5v5h3.25l4.5 3.75V5.75L7.75 9.5zM15.75 
 export const Stack = make(<><rect x="4" y="9.5" width="16" height="10.5" rx="1" /><path d="M6.25 6.75h11.5M8.5 4h7" /></>);
 export const Chevron = make(<path d="m6.5 9.5 5.5 5.5 5.5-5.5" />);
 export const Aim = make(<><circle cx="12" cy="12" r="8.25" /><circle cx="12" cy="12" r="3.5" /></>);
+export const List = make(<path d="M4 6.5h11M4 11.5h11M4 16.5h7M18 13v7M14.5 16.5h7" />);
+export const Grip = make(<path d="M5 9h14M5 15h14" />);
 export const Check = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const Minus = make(<path d="M5 12h14" />);
 export const More = ({ size = 22 }: IconProps) => (

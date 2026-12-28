@@ -6,6 +6,7 @@ import { byId, day, size } from "./data";
 import * as I from "./icons";
 import { type Doc, type Library, type Work, loadLibrary, partName, quiet, shelf } from "./lib";
 import { useEnd } from "./list";
+import { ListGrid } from "./Playlists";
 import { go } from "./route";
 import { get, play, set, useStore } from "./store";
 import { UploadBar } from "./Upload";
@@ -35,12 +36,13 @@ function Cover({ work }: { work: Work }) {
   return <span className="nx-cover" data-kind={work.kind}>{img ? <img src={`/art/${img}`} alt="" loading="lazy" /> : work.kind === "album" ? <I.Note size={30} /> : <I.Film size={30} />}</span>;
 }
 
-const TABS = [["films", "Films"], ["series", "Series"], ["songs", "Songs"], ["files", "Files"], ["chats", "Chats"], ["removed", "Removed"]] as const;
+const TABS = [["films", "Films"], ["series", "Series"], ["songs", "Songs"], ["lists", "Playlists"], ["files", "Files"], ["chats", "Chats"], ["removed", "Removed"]] as const;
 
 export function LibraryPage({ tab }: { tab: string }) {
   const at = tab || "films";
   const { l, problem, again } = useLibrary(at === "removed");
   const { toast } = useToast();
+  const open = useStore((s) => s.vault.open);
   const [q, setQ] = useState("");
   const works = l?.works ?? [], docs = l?.docs ?? [];
   const n: Record<string, number> = at === "removed" ? {} : { films: works.filter((w) => w.kind === "film").length, series: works.filter((w) => w.kind === "series").length, songs: works.filter((w) => w.kind === "album").reduce((s, w) => s + w.parts.length, 0), files: docs.filter((d) => d.kind !== "chat").length, chats: docs.filter((d) => d.kind === "chat").length };
@@ -55,6 +57,7 @@ export function LibraryPage({ tab }: { tab: string }) {
       <Tabs value={at} onValueChange={(v) => { setQ(""); go(`/library/${v}`); }}><TabList aria-label="Kinds">{TABS.map(([k, name]) => <Tab key={k} value={k} badge={n[k] || undefined}>{name}</Tab>)}</TabList></Tabs>
       {(grid.length > 12 || list.length > 12 || q) && at !== "removed" && <div className="nx-lib__find"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find by name" aria-label="Find by name" startSlot={<I.Search size={18} />} /></div>}
       {!l && (problem ? <EmptyState title="The library didn't load" description={problem} action={{ label: "Try again", onClick: () => void again() }} /> : <div className="nx-grid" role="status" aria-label="Loading">{[1, 2, 3, 4].map((k) => <Skeleton key={k} variant="rect" height={170} />)}</div>)}
+      {at === "lists" && (l && !open ? <Locked what="Playlists" /> : <ListGrid />)}
       {l && (at === "films" || at === "series" || at === "songs") && (grid.length ? (
         <div className="nx-grid" data-kind={at}>
           {grid.map((w) => {

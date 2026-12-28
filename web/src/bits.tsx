@@ -4,7 +4,7 @@ import { type Item, ago, byId, guest, kindName, short, topicOf } from "./data";
 import * as I from "./icons";
 import { go } from "./route";
 import { quiet } from "./lib";
-import { get, play, toggle, useStore, vote } from "./store";
+import { get, play, set, toggle, useStore, vote } from "./store";
 
 /** Has no picture that moves: radio, podcasts and your own songs. */
 export const isSound = (i: Item) => i.kind === "radio" || i.kind === "podcast" || (i.kind === "song" && !i.yt);
@@ -58,6 +58,12 @@ export function SaveButton({ item, text }: { item: Item; text?: boolean }) {
       <I.Bookmark size={20} filled={saved} />{text && <span>{saved ? "Saved" : "Save"}</span>}
     </button>
   );
+}
+
+/** Puts a song in a playlist. */
+export function ListButton({ item }: { item: Item }) {
+  if (guest || item.kind !== "song") return null;
+  return <button type="button" className="nx-act" aria-label="Add to a playlist" onClick={() => set({ listing: item.id })}><I.List size={20} /></button>;
 }
 
 export function MoreMenu({ item }: { item: Item }) {

@@ -154,6 +154,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.findRoutes(on)
 	h.bookmarkRoutes(on)
 	h.playlistRoutes(on)
+	h.mixRoutes(on)
 	h.brainRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)

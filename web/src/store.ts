@@ -19,6 +19,8 @@ export interface State extends Marks {
   queue: string[];
   /** It played to its end, and the next one waits a moment. */
   ended: boolean;
+  /** The song somebody is choosing a playlist for. */
+  listing: string | null;
   /** Changes when the hub's lists do, so pages that show them look again. */
   rev: number;
   /** What the line at the top of the feed needs. */
@@ -26,7 +28,7 @@ export interface State extends Marks {
 }
 let state: State = {
   phase: "loading", problem: "", away: false, at: "", votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {}, vault: { open: false, password: false, board: false }, claude: false,
-  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
+  feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, listing: null, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -158,6 +160,8 @@ export function play(id: string) {
   see(id);
   if (!own && goesOn(id) && queue.length < 4) void line(id);
 }
+/** Plays these in this order. When they run out, the hub's own choice goes on. */
+export function playAll(ids: string[]) { set({ queue: ids }); if (ids[0]) play(ids[0]); }
 export function next() {
   const [n] = state.queue;
   if (n) play(n); else set({ playing: false, ended: true });

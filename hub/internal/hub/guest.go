@@ -21,7 +21,7 @@ import (
 
 var forGuests = map[string]bool{
 	"GET /api/boot": true, "GET /api/feed": true, "GET /api/items": true, "GET /api/items/{id}": true,
-	"GET /api/map": true, "GET /api/map/{id}": true, "GET /api/path": true, "GET /api/search": true, "GET /api/reel": true, "GET /api/bundles/{id}": true, "GET /api/after/{id}": true, "GET /img/{file}": true,
+	"GET /api/map": true, "GET /api/map/{id}": true, "GET /api/path": true, "GET /api/search": true, "GET /api/reel": true, "GET /api/bundles/{id}": true, "GET /api/after/{id}": true, "GET /api/mixes": true, "GET /img/{file}": true,
 }
 
 // Visitors makes the copy of the hub they see.
@@ -105,6 +105,7 @@ func (h *Hub) GuestHandler(host string, app fs.FS, open func() bool) http.Handle
 	h.reelRoutes(on)
 	h.bundleRoutes(on)
 	h.songRoutes(on)
+	h.mixRoutes(on)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "User-agent: *\nDisallow: /\n")

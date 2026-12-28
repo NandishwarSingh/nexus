@@ -1,7 +1,7 @@
 import { Button, EmptyState, Skeleton, useToast } from "hosanna-ui";
 import { useEffect, useRef, useState } from "react";
 import { By } from "./Post";
-import { Len, Meta, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, playable } from "./bits";
+import { Len, ListButton, Meta, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, playable } from "./bits";
 import { type Whole, whole } from "./ask";
 import { type Item, byId, guest, topicOf } from "./data";
 import * as I from "./icons";
@@ -150,7 +150,7 @@ export function ItemPage({ id }: { id: string }) {
             <><a className="nx-src" href={`#/t/${t.id}`}><img src={t.img} alt="" /><span><b>{t.name}</b><small>topic</small></span></a>
               {!guest && <Button size="sm" variant={followed ? "secondary" : "primary"} onClick={() => toggle("followed", t.id)}>{followed ? "Following" : "Follow"}</Button>}</>
           )}
-          <span className="nx-item__acts"><Votes item={item} /><SaveButton item={item} text /><MoreMenu item={item} /></span>
+          <span className="nx-item__acts"><Votes item={item} /><SaveButton item={item} text /><ListButton item={item} /><MoreMenu item={item} /></span>
         </div>
         <Trial item={item} />
         {!item.text && item.lede && item.kind !== "post" && <div className="nx-read"><p>{item.lede}</p></div>}

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useState, useSyncExternal
 import { ago, byId, guest, topics } from "./data";
 import * as I from "./icons";
 import { useEnd, useList } from "./list";
+import { ListCard } from "./Playlists";
 import { Post } from "./Post";
 import { Live, News, Rail, Shelf, Songs, Trials } from "./Rail";
 import { go } from "./route";
@@ -62,7 +63,7 @@ export function HomePage() {
       </nav>
       <div className="nx-feed">
         <Notice />
-        {list.map((item, n) => <Fragment key={item.id}><Post item={item} count={all} first={n < 2} />{!rail && all && BETWEEN[n + 1]}</Fragment>)}
+        {list.map((item, n) => <Fragment key={item.id}><Post item={item} count={all} first={n < 2} />{!rail && all && BETWEEN[n + 1]}{all && (n + 1) % 11 === 5 && <ListCard at={(n - 4) / 11} />}</Fragment>)}
         {busy && <Ghosts n={list.length ? 1 : 3} />}
         {!busy && list.length === 0 && (other.problem && !all ? <EmptyState title="That didn't load" description={other.problem} action={{ label: "Try again", onClick: other.again }} />
           : <EmptyState title="Nothing here right now" description="New things come in through the day." action={all ? undefined : { label: "Show everything", onClick: () => setF("all") }} />)}

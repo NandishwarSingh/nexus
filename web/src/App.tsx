@@ -12,12 +12,13 @@ import { go, useRoute } from "./route";
 import { ScrollPage } from "./Scroll";
 import { TastePage } from "./Taste";
 import { Stage } from "./Stage";
+import { ListDialog, ListPage } from "./Playlists";
 import { back, load, onSay, useStore } from "./store";
 import { TopicPage } from "./Topic";
 import { UploadChip, UploadPage } from "./Upload";
 
 const MAIN = [["home", "/", "Home", I.Home], ["scroll", "/scroll", "Scroll", I.Scroll], ["map", "/map", "Map", I.MapIcon], ["library", "/library", "Library", I.Library], ["talk", "/talk", "Talk", I.Talk]] as const;
-const VISIT = [MAIN[0], MAIN[1], MAIN[2]], OPEN = ["home", "scroll", "item", "t", "map", "search"];
+const VISIT = [MAIN[0], MAIN[1], MAIN[2]], OPEN = ["home", "scroll", "item", "t", "map", "search", "list"];
 const YOURS = [["you/history", "/you/history", "History", I.Clock], ["you/saved", "/you/saved", "Saved", I.Bookmark], ["taste", "/taste", "Your taste", I.Aim], ["claude", "/claude", "Claude", I.User], ["status", "/status", "Home lab", I.Pulse]] as const;
 
 const places = new Map<string, number>();
@@ -25,7 +26,7 @@ const places = new Map<string, number>();
 export function App() {
   const { page: asked, id, query } = useRoute();
   const page = guest && !OPEN.includes(asked) ? "home" : asked;
-  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "file" || page === "upload" ? "library" : page === "door" ? "status" : page;
+  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "list" || page === "file" || page === "upload" ? "library" : page === "door" ? "status" : page;
   const key = `${page}/${id}?${query}`;
   const [wide, setWide] = useState(() => innerWidth >= 1400);
   const [adding, setAdding] = useState(false);
@@ -90,6 +91,7 @@ export function App() {
         {phase === "ready" && page === "talk" && <TalkPage q={query.get("q") ?? ""} />}
         {phase === "ready" && page === "you" && <YouPage tab={id} />}
         {phase === "ready" && page === "library" && <LibraryPage tab={id} />}
+        {phase === "ready" && page === "list" && <ListPage key={id} id={id} />}
         {phase === "ready" && page === "work" && <WorkPage key={id} id={id} />}
         {phase === "ready" && page === "file" && <FilePage key={id} id={id} at={Number(query.get("at") ?? 0)} />}
         {phase === "ready" && page === "upload" && <UploadPage />}
@@ -104,6 +106,7 @@ export function App() {
       <nav className="nx-bottom" aria-label="Main">
         {guest ? [...VISIT, ["search", "/search", "Search", I.Search] as const].map(link) : <>{MAIN.filter(([k]) => k !== "talk").map(link)}<a href="#/you/history" aria-current={["you", "talk", "taste", "claude", "status", "door", "lock"].includes(page) ? "page" : undefined}><I.User strong={page === "you"} /><span>You</span></a></>}
       </nav>
+      {!guest && <ListDialog />}
       {!guest && <AddDialog open={adding} onOpenChange={setAdding} />}
     </div>
   );

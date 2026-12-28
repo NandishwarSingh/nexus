@@ -1,5 +1,5 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
-import { Len, Mark, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, openly } from "./bits";
+import { Len, ListButton, Mark, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, openly } from "./bits";
 import { type Item, ago, byId, kindName, learn, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
@@ -99,7 +99,7 @@ function Acts({ item }: { item: Item }) {
     <div className="nx-acts">
       <Votes item={item} />
       <a className="nx-act" {...link(item)} aria-label={`${n} in the thread`}><I.Talk size={19} /><span>{n}</span></a>
-      <SaveButton item={item} text />
+      <SaveButton item={item} text /><ListButton item={item} />
     </div>
   );
 }
@@ -151,10 +151,10 @@ function Listen({ item }: { item: Item }) {
 }
 
 /** One song or video on a line: a small picture, and a tap plays it. */
-export function Tune({ item, children }: { item: Item; children?: React.ReactNode }) {
+export function Tune({ item, children, onPlay }: { item: Item; children?: React.ReactNode; onPlay?: () => void }) {
   const now = useStore((s) => s.now === item.id), playing = useStore((s) => s.playing);
   return (
-    <button type="button" className="nx-tune" data-now={now || undefined} onClick={() => (now ? set({ playing: !playing }) : play(item.id))} aria-label={`${now && playing ? "Pause" : "Play"} ${item.title} by ${item.by}`}>
+    <button type="button" className="nx-tune" data-now={now || undefined} onClick={() => (now ? set({ playing: !playing }) : onPlay ? onPlay() : play(item.id))} aria-label={`${now && playing ? "Pause" : "Play"} ${item.title} by ${item.by}`}>
       {item.img ? <img src={item.img} alt="" loading="lazy" /> : <span className="nx-tune__none"><I.Note size={20} /></span>}
       <span><b>{item.title}</b><small>{children ?? [item.by, item.len].filter(Boolean).join(", ")}</small></span>
       {now && playing ? <I.Pause size={18} /> : <I.Play size={18} filled />}

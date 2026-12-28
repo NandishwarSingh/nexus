@@ -7,3 +7,6 @@ dist/
 !/hub/internal/app/dist/
 /hub/internal/app/dist/*
 !/hub/internal/app/dist/.gitkeep
+/board/fw/build*/
+/board/sim/build*/
+/board/out/

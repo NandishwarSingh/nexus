@@ -21,7 +21,11 @@ Nexus is a working name, and this is young: it was built in days and one person 
 - PDFs, Office files, e-books, text and exported WhatsApp chats are read page by page, so you can search inside them
 - A map of how things are connected, with the source of every link
 - An app you can put on the iPhone's home screen. The last feed still opens when the hub is off
-- An MCP server, so Claude Code or another assistant can search and read all of it, except your history, likes and notes. Uploads each have a switch and every read is logged
+- Search YouTube, songs, podcasts, Hacker News, GitHub, Wikipedia, papers, the Internet Archive and pictures from one box, and bring a thing in with one tap
+- What plays next is picked by your own feed. Playlists, mixes for the day, and a page to scroll one thing at a time
+- With your own Claude signed in it learns your taste from what you like and skip, and in goal mode part of the feed helps with goals you wrote down. One switch turns it off
+- Bookmarks with the page's text kept, from a button in the browser or the phone's share button
+- An MCP server with 49 tools, so Claude Code or another assistant can read and change nearly all of it. Switches say what it may see, every read is logged and every change can be undone. No tool deletes a file or opens the lock
 - Personal things are encrypted. A master password opens them, and so does the board if you set one up
 
 It doesn't download anything copy-protected, and there are no torrents.
@@ -47,7 +51,7 @@ The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in f
 2. `deploy/deploy.sh HOST` builds here, copies one file over and starts it. If the new version doesn't answer, the old one comes back
 3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
 
-Reddit turns programs away, so its posts come through [a reader on Apify](https://apify.com/dami_studio/reddit-scraper). Put an Apify key in a file only the hub can read and name it in `NEXUS_APIFY`, as in the example. Each community is read once a day, the 15 best posts of the week with their top comments, for about a cent. One read can never cost more than two. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
+Reddit turns programs away, so its posts come through [a reader on Apify](https://apify.com/dami_studio/reddit-scraper). Put an Apify key in a file only the hub can read and name it in `NEXUS_APIFY`, as in the example. Each community is read three times a day, only the posts of the last day with their top comments, for about a cent. One read can never cost more than two. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
 
 A topic with `"private": true` is only ever shown to you. Visitors don't get its name, its posts or its pictures, and it can't have a place on the map.
 
@@ -59,7 +63,7 @@ To let friends look, set `NEXUS_GUESTS` and `NEXUS_SHARE` as in the example and 
 claude mcp add --transport http --scope user nexus https://home.example.ts.net/mcp
 ```
 
-What an assistant reads goes to the company behind it.
+What an assistant reads goes to the company behind it. The Claude page in the app has the switches and a list of what was changed, with an undo for each.
 
 ## The board
 

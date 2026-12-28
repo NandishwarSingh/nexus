@@ -17,7 +17,7 @@ func TestWhatComesIn(t *testing.T) {
 		l = append(l, Item{Kind: "video", YT: "x", Date: ago(float64(10 + 20*k)), Views: 100000, Likes: 4000})
 	}
 	big := usual(l, Source{}, now)
-	films := Source{Must: `kung ?fu|ann example|drunken master`}
+	films := Source{Must: `kung ?fu|ann example|sword master`}
 	video := func(title string, days float64, views, likes int64) Item {
 		return Item{Kind: "video", YT: "x", Title: title, Date: ago(days), Added: ago(days), Views: views, Likes: likes}
 	}

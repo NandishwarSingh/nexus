@@ -11,7 +11,7 @@ import (
 )
 
 func TestFits(t *testing.T) {
-	const films = `\b(kung ?fu|ann example|shaolin|drunken master)\b`
+	const films = `\b(kung ?fu|ann example|shaolin|sword master)\b`
 	for _, c := range []struct {
 		title, must, never string
 		want               bool

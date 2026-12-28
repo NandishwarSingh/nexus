@@ -48,13 +48,14 @@ type Hub struct {
 	// Share is the public address visitors come by. Empty, there are no visitors.
 	Share string
 
-	mu    sync.Mutex
-	lines map[string]*line
-	order []string
-	keep  shelf // only for visitors
-	tunes tunes
-	hits  hits
-	brain brain
+	mu      sync.Mutex
+	lines   map[string]*line
+	order   []string
+	keep    shelf // only for visitors
+	tunes   tunes
+	hits    hits
+	reading sync.Mutex
+	brain   brain
 	// finding keeps two searches for new songs from running at once.
 	finding sync.Mutex
 }

@@ -153,7 +153,7 @@ export function YouPage({ tab }: { tab: string }) {
   const l = useList(vault.open && !away ? `lists/${at[0]}` : null, true);
   const end = useEnd(l.load);
   const more: [string, (p: I.IconProps) => React.ReactNode, string, string][] = [
-    ["/taste", I.Aim, "Your taste and goals", "Goal mode, and what it learned from your likes"], ["/talk", I.Talk, "Talk", "Ask it things, or tell it what you want more of"], ["/library", I.Library, "Library", "Your films, series, songs, files and chats"], ["/map", I.MapIcon, "Map", "How everything hangs together"], ["/lock", vault.open ? I.Unlock : I.Lock, vault.password ? (vault.open ? "Open" : "Locked") : "No master password yet", vault.password ? "Lock it, or change the password" : "Choose one, so everything personal is locked"],
+    ["/taste", I.Aim, "Your taste and goals", "Goal mode, and what it learned from your likes"], ["/bookmarks", I.Globe, "Bookmarks", "Pages you kept from anywhere on the web"], ["/talk", I.Talk, "Talk", "Ask it things, or tell it what you want more of"], ["/library", I.Library, "Library", "Your films, series, songs, files and chats"], ["/map", I.MapIcon, "Map", "How everything hangs together"], ["/lock", vault.open ? I.Unlock : I.Lock, vault.password ? (vault.open ? "Open" : "Locked") : "No master password yet", vault.password ? "Lock it, or change the password" : "Choose one, so everything personal is locked"],
     ["/claude", I.Talk, "Claude", "Signing in, and what it may read"], ["/status", I.Pulse, "How the home lab is doing", "Sources, space, last night and blocked ads"],
   ];
   return (
@@ -188,10 +188,17 @@ function Install() {
 /* ---------------------------------------------------------------- claude -- */
 
 export function ClaudePage() {
-  const [r, setR] = useState<{ reads: { at: string; client: string; tool: string; about: string; doc: string }[] | null; open: boolean; locked: boolean; signin: string } | null>(null);
+  const [r, setR] = useState<{ reads: { at: string; client: string; tool: string; about: string; doc: string }[] | null; open: boolean; own: boolean; change: boolean; locked: boolean; signin: string } | null>(null);
+  const [done, setDone] = useState<{ id: number; at: string; who: string; what: string; undone?: boolean }[] | null>(null);
   const claude = useStore((s) => s.claude), vault = useStore((s) => s.vault.open);
   const { toast } = useToast();
-  useEffect(() => { read<NonNullable<typeof r>>("reads").then(setR, () => {}); }, [vault]);
+  useEffect(() => { read<NonNullable<typeof r>>("reads").then(setR, () => {}); if (vault) read<{ changes: typeof done }>("changes?n=60").then((x) => setDone(x.changes ?? []), () => {}); }, [vault]);
+  const flip = (key: "mcp" | "mcp-own" | "mcp-change", field: "open" | "own" | "change") => (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!r) return;
+    const on = e.target.checked; setR({ ...r, [field]: on });
+    api("PUT", `prefs/${key}`, { Value: on ? "" : "off" }).catch((x: Error) => { setR({ ...r, [field]: !on }); toast({ title: "That didn't work", description: x.message }); });
+  };
+  const undo = async (id: number) => { try { await api("POST", `changes/${id}/undo`); setDone((o) => o && o.map((x) => (x.id === id ? { ...x, undone: true } : x))); } catch (e) { toast({ title: "It couldn't be undone", description: (e as Error).message }); } };
   const add = `claude mcp add --transport http nexus ${location.origin}/mcp`;
   const word: Record<string, string> = { list_files: "Looked at the list of files", search_files: "Searched your files for", read_file: "Read" };
   return (
@@ -201,12 +208,15 @@ export function ClaudePage() {
         <p className="nx-state"><i data-on={claude || undefined} />{claude ? "Signed in on the home lab. Free questions work under Talk and in every thread." : "Not signed in yet."}</p>
         {!claude && r?.signin && <><p>Run this on your Mac and follow the link it prints. The sign-in stays on the home lab.</p><Copy text={r.signin} /></>}
         <p className="nx-quiet">It uses your own subscription, at most 60 questions a day, and it only gets Nexus, no shell and no files of the laptop.</p></section>
-      <section><h2>Asking from Claude Code</h2><p>This gives Claude Code on your Mac everything in Nexus: the feed, the map, your library, and your files and chats.</p><Copy text={add} /></section>
-      <section><h2>Your files and chats</h2>
+      <section><h2>Asking from Claude Code</h2><p>This gives Claude Code on your Mac everything in Nexus: the feed, the map, your library, your files and chats. It can also add things, follow new sources, grow the map and make playlists. It can't delete a file, open the lock or see your password.</p><Copy text={add} /></section>
+      <section><h2>What assistants may do</h2>
         {!r ? <Skeleton variant="text" lines={3} /> : r.locked ? <Locked what="These settings" /> : (
           <>
-            <Switch label="Assistants may read them" description="Whatever an assistant reads is sent to the company that runs it, and chats hold other people's words too. You can also close a single file." checked={r.open}
-              onChange={(e) => { const on = e.target.checked; setR({ ...r, open: on }); api("PUT", "prefs/mcp", { Value: on ? "" : "off" }).catch((x: Error) => { setR({ ...r, open: !on }); toast({ title: "That didn't work", description: x.message }); }); }} />
+            <Switch label="Read your files and chats" description="Whatever an assistant reads is sent to the company that runs it, and chats hold other people's words too. You can also close a single file." checked={r.open} onChange={flip("mcp", "open")} />
+            <Switch label="See your likes, history and goals" description="So it can say what you'd enjoy, and why something is in your feed." checked={r.own} onChange={flip("mcp-own", "own")} />
+            <Switch label="Change things" description="Every change is written down below and can be taken back." checked={r.change} onChange={flip("mcp-change", "change")} />
+            <h3>What was changed</h3>
+            {done?.length ? <ul className="nx-reads nx-did">{done.map((x) => <li key={x.id} data-undone={x.undone || undefined}><span>{x.what}</span><small>{x.who}, {ago(x.at)}</small>{x.undone ? <small>Undone</small> : <Button size="sm" variant="ghost" onClick={() => void undo(x.id)}>Undo</Button>}</li>)}</ul> : <p className="nx-quiet">Nothing yet.</p>}
             <h3>What was read</h3>
             {r.reads?.length ? <ul className="nx-reads">{r.reads.map((x, k) => <li key={k}><span>{word[x.tool] ?? x.tool} {x.tool !== "list_files" && (x.doc && x.tool === "read_file" ? <a className="nx-under" href={`#/file/${x.doc}`}>{x.about}</a> : <b>{x.about}</b>)}</span><small>{x.client}, {ago(x.at)}</small></li>)}</ul> : <p className="nx-quiet">Nothing yet. Every look is written down here.</p>}
           </>

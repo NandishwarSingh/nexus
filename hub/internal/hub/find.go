@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -127,6 +128,22 @@ func (h *Hub) bring(ctx context.Context, i store.Item, why string, keep bool) er
 	return err
 }
 
+// passPicture hands on a picture from elsewhere, so that the place it's kept never sees who looks.
+func passPicture(w http.ResponseWriter, r *http.Request, from string, keep time.Duration) error {
+	b, _, err := safehttp.Get(r.Context(), from, 4<<20, nil)
+	if err != nil {
+		return errNoPicture
+	}
+	kind := http.DetectContentType(b)
+	if !slices.Contains([]string{"image/jpeg", "image/png", "image/webp", "image/gif"}, kind) {
+		return errNoPicture
+	}
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(keep.Seconds())))
+	_, err = w.Write(b)
+	return err
+}
+
 func (h *Hub) findRoutes(on route2) {
 	on("GET /api/find", func(w http.ResponseWriter, r *http.Request) error {
 		q, place := strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("place")
@@ -151,18 +168,7 @@ func (h *Hub) findRoutes(on route2) {
 		if !ok || f.Img == "" {
 			return errNoPicture
 		}
-		b, _, err := safehttp.Get(r.Context(), f.Img, 4<<20, nil)
-		if err != nil {
-			return errNoPicture
-		}
-		kind := http.DetectContentType(b)
-		if !slices.Contains([]string{"image/jpeg", "image/png", "image/webp", "image/gif"}, kind) {
-			return errNoPicture
-		}
-		w.Header().Set("Content-Type", kind)
-		w.Header().Set("Cache-Control", "private, max-age=3600")
-		_, err = w.Write(b)
-		return err
+		return passPicture(w, r, f.Img, time.Hour)
 	})
 	on("POST /api/find/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		var b struct{ Topic string }

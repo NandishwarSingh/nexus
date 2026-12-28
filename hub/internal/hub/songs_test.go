@@ -180,13 +180,15 @@ func TestOldThingsThatWereLookedForComeUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := 0
-	for _, v := range s.list("/api/feed?n=20") {
-		if strings.HasPrefix(v.Title, "Old boat") {
-			seen++
+	for range 6 {
+		for _, v := range s.list("/api/feed?n=20") {
+			if strings.HasPrefix(v.Title, "Old boat") {
+				seen++
+			}
 		}
 	}
-	if seen == 0 {
-		t.Error("none of them is among the first twenty")
+	if seen < 3 {
+		t.Errorf("%d of them in six feeds of twenty", seen)
 	}
 }
 

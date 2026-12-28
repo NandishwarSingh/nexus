@@ -54,6 +54,7 @@ export const Grip = make(<path d="M5 9h14M5 15h14" />);
 export const Words = make(<path d="M3.500 5.500h17v13h-17zM10 10.700a1.900 1.900 0 1 0 0 2.600M17 10.700a1.900 1.900 0 1 0 0 2.600" />);
 export const Fill = make(<path d="M4.500 9.500v-5h5M19.500 14.500v5h-5M4.500 14.500v5h5M19.500 9.500v-5h-5" />);
 export const Unfill = make(<path d="M9.500 4.500v5h-5M14.500 19.500v-5h5M9.500 19.500v-5h-5M14.500 4.500v5h5" />);
+export const Globe = make(<><circle cx="12" cy="12" r="8.25" /><path d="M3.75 12h16.500M12 3.750c5 5 5 11.500 0 16.500M12 3.750c-5 5-5 11.500 0 16.500" /></>);
 export const Check = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const Minus = make(<path d="M5 12h14" />);
 export const More = ({ size = 22 }: IconProps) => (

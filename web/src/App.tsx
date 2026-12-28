@@ -13,20 +13,21 @@ import { ScrollPage } from "./Scroll";
 import { TastePage } from "./Taste";
 import { Stage } from "./Stage";
 import { ListDialog, ListPage } from "./Playlists";
+import { BookmarksPage, HowPage, SavePage } from "./Bookmarks";
 import { back, load, onSay, useStore } from "./store";
 import { TopicPage } from "./Topic";
 import { UploadChip, UploadPage } from "./Upload";
 
 const MAIN = [["home", "/", "Home", I.Home], ["scroll", "/scroll", "Scroll", I.Scroll], ["map", "/map", "Map", I.MapIcon], ["library", "/library", "Library", I.Library], ["talk", "/talk", "Talk", I.Talk]] as const;
 const VISIT = [MAIN[0], MAIN[1], MAIN[2]], OPEN = ["home", "scroll", "item", "t", "map", "search", "list"];
-const YOURS = [["you/history", "/you/history", "History", I.Clock], ["you/saved", "/you/saved", "Saved", I.Bookmark], ["taste", "/taste", "Your taste", I.Aim], ["claude", "/claude", "Claude", I.User], ["status", "/status", "Home lab", I.Pulse]] as const;
+const YOURS = [["you/history", "/you/history", "History", I.Clock], ["you/saved", "/you/saved", "Saved", I.Bookmark], ["bookmarks", "/bookmarks", "Bookmarks", I.Globe], ["taste", "/taste", "Your taste", I.Aim], ["claude", "/claude", "Claude", I.User], ["status", "/status", "Home lab", I.Pulse]] as const;
 
 const places = new Map<string, number>();
 
 export function App() {
   const { page: asked, id, query } = useRoute();
   const page = guest && !OPEN.includes(asked) ? "home" : asked;
-  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "list" || page === "file" || page === "upload" ? "library" : page === "door" ? "status" : page;
+  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "list" || page === "file" || page === "upload" ? "library" : page === "door" ? "status" : page === "save" ? "bookmarks" : page;
   const key = `${page}/${id}?${query}`;
   const [wide, setWide] = useState(() => innerWidth >= 1400);
   const [adding, setAdding] = useState(false);
@@ -96,6 +97,8 @@ export function App() {
         {phase === "ready" && page === "file" && <FilePage key={id} id={id} at={Number(query.get("at") ?? 0)} />}
         {phase === "ready" && page === "upload" && <UploadPage />}
         {phase === "ready" && page === "claude" && <ClaudePage />}
+        {phase === "ready" && page === "bookmarks" && (id === "how" ? <HowPage /> : <BookmarksPage />)}
+        {phase === "ready" && page === "save" && <SavePage url={query.get("url") ?? ""} title={query.get("title") ?? ""} />}
         {phase === "ready" && page === "taste" && <TastePage />}
         {page === "status" && <StatusPage />}
         {phase === "ready" && page === "door" && <DoorPage />}

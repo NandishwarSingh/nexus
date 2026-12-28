@@ -368,6 +368,9 @@ func privateHost(raw string) bool {
 
 // FetchBookmarks reads the pages of bookmarks that haven't been read yet or failed before.
 func (h *Hub) FetchBookmarks(ctx context.Context, most int) (int, error) {
+	// Saving a page asks for this too, and a page is read by one of them.
+	h.reading.Lock()
+	defer h.reading.Unlock()
 	if most < 0 {
 		most = 0
 	}
@@ -817,6 +820,15 @@ func (h *Hub) bookmarkRoutes(on route2) {
 		if err != nil {
 			return err
 		}
+		if fresh {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+				defer cancel()
+				if _, err := h.FetchBookmarks(ctx, 3); err != nil {
+					h.Log.Info("bookmarks", "err", err)
+				}
+			}()
+		}
 		return reply(w, map[string]any{"item": item, "new": fresh})
 	}))
 	on("GET /api/bookmarks/{id}", open(func(w http.ResponseWriter, r *http.Request) error {
@@ -825,6 +837,13 @@ func (h *Hub) bookmarkRoutes(on route2) {
 			return err
 		}
 		return reply(w, map[string]any{"item": item, "text": text})
+	}))
+	on("GET /api/bookmarks/{id}/picture", open(func(w http.ResponseWriter, r *http.Request) error {
+		item, _, err := h.ReadBookmark(r.Context(), r.PathValue("id"))
+		if err != nil || item.Img == "" {
+			return errNoPicture
+		}
+		return passPicture(w, r, item.Img, 30*24*time.Hour)
 	}))
 	on("PATCH /api/bookmarks/{id}", open(func(w http.ResponseWriter, r *http.Request) error {
 		var b struct{ Title, Folder, Note *string }

@@ -518,7 +518,7 @@ func (h *Hub) topic(ctx context.Context, name string) (store.Topic, error) {
 	return store.Topic{}, fmt.Errorf("there is no topic %q", name)
 }
 
-var addable = []string{"feed", "youtube", "podcast", "releases", "bluesky", "mastodon", "lemmy", "telegram", "commons", "arxiv", "github"}
+var addable = []string{"feed", "youtube", "podcast", "releases", "bluesky", "mastodon", "lemmy", "telegram", "commons", "arxiv", "github", "hncomments", "papers"}
 
 // AddSource starts following a place and reads it once. What it brings still has to pass the quality check.
 func (h *Hub) AddSource(ctx context.Context, who string, s store.Source) (string, SourceView, int64, error) {

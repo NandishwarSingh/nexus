@@ -70,6 +70,7 @@ type sourceIn struct {
 }
 type testOut struct {
 	Items []item `json:"items"`
+	Say   string `json:"say,omitempty"`
 }
 
 func (s server) testSource(ctx context.Context, _ *mcp.CallToolRequest, in sourceIn) (*mcp.CallToolResult, testOut, error) {
@@ -77,6 +78,9 @@ func (s server) testSource(ctx context.Context, _ *mcp.CallToolRequest, in sourc
 	l, err := s.Fetch.Try(ctx, store.Source{Kind: in.Kind, URL: in.URL, Title: in.Title, Must: in.Must, Never: in.Never})
 	for _, i := range l[:min(len(l), 15)] {
 		o.Items = append(o.Items, item{Title: i.Title, Kind: i.Kind, By: i.By, URL: i.URL, First: i.Lede})
+	}
+	if err == nil && len(l) == 0 {
+		o.Say = "It answers, but it brought nothing in the last weeks."
 	}
 	return nil, o, err
 }

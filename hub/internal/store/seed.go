@@ -45,7 +45,7 @@ type Seed struct {
 // Every is how often each kind of source is asked, in seconds, when the file doesn't say.
 var Every = map[string]int64{
 	"feed": 3600, "youtube": 2 * 3600, "podcast": 6 * 3600, "releases": 24 * 3600, "bluesky": 3600, "mastodon": 2 * 3600, "lemmy": 2 * 3600,
-	"hackernews": 3 * 3600, "telegram": 2 * 3600, "commons": 24 * 3600, "apod": 12 * 3600, "xkcd": 12 * 3600, "arxiv": 24 * 3600, "reddit": 8 * 3600, "radio": 7 * 24 * 3600, "github": 24 * 3600,
+	"hackernews": 3 * 3600, "telegram": 2 * 3600, "commons": 24 * 3600, "apod": 12 * 3600, "xkcd": 12 * 3600, "arxiv": 24 * 3600, "reddit": 8 * 3600, "radio": 7 * 24 * 3600, "github": 24 * 3600, "hncomments": 6 * 3600,
 }
 
 // LoadSeed puts the file's topics, sources, map and hand-picked items in. Loading it again changes only what the file changed.

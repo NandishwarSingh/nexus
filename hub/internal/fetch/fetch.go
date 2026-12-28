@@ -37,7 +37,7 @@ type reader func(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item
 var readers = map[string]reader{
 	"feed": readFeed, "youtube": readFeed, "podcast": readFeed, "releases": readFeed,
 	"bluesky": readBluesky, "mastodon": readMastodon, "lemmy": readLemmy, "hackernews": readHackerNews, "telegram": readTelegram,
-	"commons": readCommons, "apod": readApod, "xkcd": readXkcd, "arxiv": readFeed, "reddit": readReddit, "radio": readRadio, "github": readGitHub,
+	"commons": readCommons, "apod": readApod, "xkcd": readXkcd, "arxiv": readFeed, "reddit": readReddit, "radio": readRadio, "github": readGitHub, "hncomments": readHNComments,
 }
 
 // Run checks once a minute which sources are due, until ctx ends.

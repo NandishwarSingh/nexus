@@ -78,7 +78,7 @@ func (h *Hub) Night(ctx context.Context) {
 	}
 	step("copy of the database", h.copyDB)
 	step("growing the map", func(ctx context.Context) error {
-		n, err := h.Graph.Grow(ctx, 40, h.Log)
+		n, err := h.Graph.Grow(ctx, 150, h.Log)
 		if n > 0 {
 			h.DB.Note(ctx, "map", "Added "+count(n, "link", "links")+" to the map")
 			// Old items may name the new things.

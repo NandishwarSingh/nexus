@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -44,10 +45,12 @@ func main() {
 		err = serve(ctx)
 	case "sources":
 		err = sources(ctx, os.Args[2:])
+	case "grow":
+		err = grow(ctx, os.Args[2:])
 	case "board":
 		err = askBoard(ctx, os.Args[2:])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: nexus serve | sources FILE | board hello PORT | board name SEED")
+		fmt.Fprintln(os.Stderr, "usage: nexus serve | sources FILE | grow DATABASE COUNT | board hello PORT | board name SEED")
 		os.Exit(2)
 	}
 	if err != nil && ctx.Err() == nil {
@@ -82,6 +85,27 @@ func askBoard(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "it holds the public test key, or runs the program for test vectors")
 	}
 	return nil
+}
+
+// grow looks things on the map up without waiting for the night. A running hub shows them once it reads the map again.
+func grow(ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return fmt.Errorf("give it the database and how many things to look up")
+	}
+	n, err := strconv.Atoi(args[1])
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	g := &graph.Graph{DB: db}
+	added, err := g.Grow(ctx, n, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	nodes, links := g.Size()
+	fmt.Printf("%d links added, the map has %d things and %d links\n", added, nodes, links)
+	return errors.Join(err, db.SetMeta(context.WithoutCancel(ctx), "mentioned", "0"))
 }
 
 // sources reads every source in a file once, into a throwaway database, and says which ones answer.

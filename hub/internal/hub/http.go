@@ -150,6 +150,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.changeRoutes(on)
 	h.bundleRoutes(on)
 	h.reelRoutes(on)
+	h.songRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
 	}

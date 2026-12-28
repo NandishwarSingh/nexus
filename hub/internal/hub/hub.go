@@ -485,11 +485,11 @@ func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]
 		if v.Fresh == "" && fresh[i.Source.Int64] {
 			v.Fresh = "maker"
 		}
-		if s, ok := views[songs.like[i.ID]]; wanted && ok {
-			v.Note = "Close to " + s.Title
-		} else if x, err := h.DB.Item(ctx, songs.like[i.ID]); wanted && err == nil {
-			title, _ := tidy(x)
-			v.Note = "Close to " + title
+		if wanted {
+			if x, err := h.DB.Item(ctx, songs.like[i.ID]); err == nil {
+				title, _ := tidy(x)
+				v.Note = "Close to " + title
+			}
 		}
 		views[i.ID] = v
 	}

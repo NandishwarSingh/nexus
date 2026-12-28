@@ -7,8 +7,9 @@ import "./app.css";
 import { ThemeProvider, ToastProvider, TooltipProvider } from "hosanna-ui";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { guest } from "./data";
 
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
+if (!guest && "serviceWorker" in navigator && import.meta.env.PROD) {
   void navigator.serviceWorker.register("/sw.js");
   // A new build takes over at the next quiet moment, not in the middle of something.
   let fresh = false;

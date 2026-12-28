@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, read } from "./api";
 import { type Answer, ask, lookFor } from "./ask";
 import { open } from "./bits";
-import { type Item, ago, byId, day, learn, learnLabels, size, topicOf } from "./data";
+import { type Item, ago, byId, guest, day, learn, learnLabels, size, topicOf } from "./data";
 import * as I from "./icons";
 import { Row } from "./Item";
 import { Locked, Snip } from "./Library";
@@ -45,14 +45,14 @@ export function SearchPage({ q }: { q: string }) {
       <form className="nx-find" role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); if (text.trim()) go(`/search?q=${encodeURIComponent(text.trim())}`); }}>
         <Input size="lg" type="search" enterKeyHint="search" autoFocus={!q} value={text} onChange={(e) => setText(e.target.value)} placeholder="Search everything" aria-label="Search everything" startSlot={<I.Search size={20} />} />
       </form>
-      {!q && <section className="nx-try"><h2>It looks through your feed, your map, your library and inside your files</h2><p className="nx-quiet">Name two things and it finds how they hang together.</p>{names.map((t) => <a key={t} href={`#/search?q=${encodeURIComponent(t)}`}>{t}</a>)}</section>}
+      {!q && <section className="nx-try"><h2>{guest ? "It looks through the feed and the map" : "It looks through your feed, your map, your library and inside your files"}</h2><p className="nx-quiet">Name two things and it finds how they hang together.</p>{names.map((t) => <a key={t} href={`#/search?q=${encodeURIComponent(t)}`}>{t}</a>)}</section>}
       {q && !r && (problem ? <EmptyState title="The search didn't work" description={problem} /> : <div role="status" aria-label="Searching">{[1, 2, 3].map((k) => <div key={k} className="nx-row"><Skeleton variant="rect" height={94} /><Skeleton variant="text" lines={2} /></div>)}</div>)}
       {r?.path && (
         <section className="nx-found"><h2>By following the map</h2>
           {r.path.nodes?.length ? <>{r.path.say && <p>{r.path.say}</p>}<Path ids={r.path.nodes.map((n) => n.id)} />{r.path.items?.map((i) => <Row key={i.id} item={byId[i.id]} />)}</> : <p>Nothing joins {r.path.from} and {r.path.to} yet.</p>}
         </section>
       )}
-      {!!r?.nodes?.length && !r.path && <section className="nx-spots"><h2>On your map</h2><div className="nx-map__do">{r.nodes.map((n) => <Button key={n.id} size="sm" variant="secondary" onClick={() => go(`/map/${encodeURIComponent(n.id)}`)}>{n.label}</Button>)}</div></section>}
+      {!!r?.nodes?.length && !r.path && <section className="nx-spots"><h2>{guest ? "On the map" : "On your map"}</h2><div className="nx-map__do">{r.nodes.map((n) => <Button key={n.id} size="sm" variant="secondary" onClick={() => go(`/map/${encodeURIComponent(n.id)}`)}>{n.label}</Button>)}</div></section>}
       {list("In your library", r?.own)}
       {!!r?.files?.length && <section className="nx-list"><h2>In your files and chats</h2><ul className="nx-hits">{r.files.map((h) => <li key={h.doc + h.n}><button type="button" onClick={() => go(`/file/${h.doc}?at=${h.n}`)}><small>{h.title}, {h.label}</small><p><Snip text={h.snip} /></p></button></li>)}</ul></section>}
       {r?.locked && <p className="nx-quiet nx-pad"><a className="nx-under" href="#/lock">Unlock</a> to search inside your files and chats too.</p>}
@@ -217,17 +217,25 @@ function Copy({ text }: { text: string }) {
 
 /* ---------------------------------------------------------------- status -- */
 
-interface Status { items: number; pictures: number; sources: number; failing: { title: string; error: string; fails: number; next: string }[]; nodes: number; links: number; free: number; library: number; night: string; copies: number; events: { at: string; what: string; text: string }[]; vault: { open: boolean; password: boolean; board: boolean; here?: boolean }; claude: boolean; online: boolean; blocker?: { asked: number; blocked: number; lists: number } }
+interface Status { items: number; pictures: number; sources: number; failing: { title: string; error: string; fails: number; next: string }[]; nodes: number; links: number; free: number; library: number; night: string; copies: number; events: { at: string; what: string; text: string }[]; share?: string; guests: boolean; refused: number; vault: { open: boolean; password: boolean; board: boolean; here?: boolean }; claude: boolean; online: boolean; blocker?: { asked: number; blocked: number; lists: number } }
 export function StatusPage() {
   const [s, setS] = useState<Status | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => { const f = () => void read<Status>("status").then((x) => { setS(x); setProblem(""); }, (e: Error) => setProblem(e.message)); f(); const t = setInterval(f, 20000); return () => clearInterval(t); }, []);
+  const { toast } = useToast();
+  const wrong = (e: unknown) => toast({ title: "That didn't work", description: (e as Error).message });
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast({ title: "Copied" }), wrong);
+  const letIn = async (On: boolean) => {
+    setS((x) => x && { ...x, guests: On });
+    try { await api("PUT", "guests", { On }); } catch (e) { setS((x) => x && { ...x, guests: !On }); wrong(e); }
+  };
   if (!s) return <main className="nx-page"><h1>Home lab</h1>{problem ? <EmptyState title="It isn't answering" description={problem} /> : <Skeleton variant="text" lines={6} />}</main>;
   const n = (x: number) => x.toLocaleString("en");
-  const rows: [string, boolean | null, string][] = [
+  const rows: [string, boolean | null, React.ReactNode][] = [
     ["Internet", s.online, s.online ? "On" : "Off right now. It waits, and carries on by itself."],
     ["Sources", s.failing.length < s.sources / 3, `${n(s.sources - s.failing.length)} of ${n(s.sources)} answering`],
     ["Here now", null, `${n(s.items)} things, ${n(s.pictures)} with a picture`],
+    ["Quality check", null, <a key="d" className="nx-under" href="#/door">{n(s.refused)} turned away</a>],
     ["Map", null, `${n(s.nodes)} names and ${n(s.links)} links`],
     ["Library", null, `${size(s.library)} used, ${size(s.free)} free`],
     ["Last night", s.night ? true : null, s.night ? `Done ${s.night}` : "It hasn't had its first night yet"],
@@ -241,8 +249,45 @@ export function StatusPage() {
     <main className="nx-page nx-status">
       <h1>Home lab</h1>
       <dl>{rows.map(([k, ok, v]) => <div key={k}><dt><i data-on={ok === true || undefined} data-off={ok === false || undefined} />{k}</dt><dd>{v}</dd></div>)}</dl>
+      {s.share && <section><h2>Link for friends</h2>
+        <p className="nx-quiet">Anyone with it can read the feed and the map. Your likes, library, files and chats aren't there.</p>
+        <p className="nx-share"><a className="nx-link" href={s.share} target="_blank" rel="noreferrer">{s.share.replace("https://", "")}</a><Button size="sm" variant="secondary" onClick={() => void copy(s.share!)}>Copy</Button></p>
+        <Switch label="Open to visitors" checked={s.guests} onChange={(e) => void letIn(e.target.checked)} /></section>}
       {s.events.length > 0 && <section><h2>What it did</h2><ul className="nx-reads">{s.events.map((e, k) => <li key={k}><span>{e.text}</span><small>{ago(e.at)}</small></li>)}</ul></section>}
       {s.failing.length > 0 && <section><h2>Not answering</h2><p className="nx-quiet">It tries each of them again by itself, less often the longer they stay away.</p><ul className="nx-reads">{s.failing.map((f) => <li key={f.title}><span>{f.title}</span><small>{f.error}</small></li>)}</ul></section>}
+    </main>
+  );
+}
+
+/* ------------------------------------------------------------------ door -- */
+
+interface Door { in: number; out: number; waiting: number; reasons: { why: string; n: number }[]; items: { id: string; title: string; by: string; topic: string; why: string; url: string }[] | null; reader: boolean }
+/** What the hub didn't let into the feed, with the reason, and a way to overrule it. */
+export function DoorPage() {
+  const [d, setD] = useState<Door | null>(null);
+  const [problem, setProblem] = useState("");
+  const [only, setOnly] = useState("");
+  const [let1, setLet] = useState<string[]>([]);
+  const { toast } = useToast();
+  useEffect(() => { read<Door>("door?n=1000").then(setD, (e: Error) => setProblem(e.message)); }, []);
+  const letIn = async (id: string) => {
+    setLet((l) => [...l, id]);
+    try { await api("POST", `door/${id}`); toast({ title: "Let in", description: "It can come up in the feed now." }); }
+    catch (e) { setLet((l) => l.filter((x) => x !== id)); toast({ title: "That didn't work", description: (e as Error).message }); }
+  };
+  if (!d) return <main className="nx-page"><h1>Turned away</h1>{problem ? <EmptyState title="It isn't answering" description={problem} /> : <Skeleton variant="text" lines={6} />}</main>;
+  const n = (x: number) => x.toLocaleString("en");
+  const list = (d.items ?? []).filter((i) => !only || i.why === only);
+  return (
+    <main className="nx-page nx-status">
+      <h1>Turned away</h1>
+      <p className="nx-quiet">Everything is checked before it can reach the feed. {n(d.in)} got in and {n(d.out)} didn't{d.waiting > 0 && `, and ${n(d.waiting)} ${d.waiting === 1 ? "is" : "are"} too new to tell`}.{!d.reader && " Sign in Claude and it also reads each one and says no to the dull ones."}</p>
+      <div className="nx-map__do" role="group" aria-label="Reasons">{d.reasons.map((r) => <Button key={r.why} size="sm" variant={only === r.why ? "primary" : "secondary"} aria-pressed={only === r.why} onClick={() => setOnly(only === r.why ? "" : r.why)}>{r.why} <span className="nx-door__n">{n(r.n)}</span></Button>)}</div>
+      {list.length === 0 && <p className="nx-quiet nx-pad">Nothing was turned away.</p>}
+      <ul className="nx-reads">{list.slice(0, 200).map((i) => (
+        <li key={i.id} className="nx-door"><span><a className="nx-link" href={i.url} target="_blank" rel="noreferrer">{i.title}</a></span><small>{i.why}. {i.by && `${i.by}, `}{i.topic}</small>
+          <Button size="sm" variant="ghost" disabled={let1.includes(i.id)} onClick={() => void letIn(i.id)}>{let1.includes(i.id) ? "Let in" : "Let it in"}</Button></li>
+      ))}</ul>
     </main>
   );
 }

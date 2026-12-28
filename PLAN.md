@@ -46,6 +46,9 @@ Rules for this file:
 - 2026-12-28: no age plugin. Files are ordinary age files, and the key to them is wrapped once per way in, in a small file of our own. A plugin would have meant one trip to the board for every file.
 - 2026-12-28: signing in is done by the private network, which already knows who is asking. A passkey on top would protect against someone holding an unlocked phone, and the lock does that for personal things.
 - 2026-12-28: the ad blocker is not switched on for all devices by itself. When the hub is off, or its internet is, they couldn't look up names, so that's the owner's choice.
+- 2026-12-28: the feed comes only from what the owner said they like, in the sources file. The browser's history was used for a day and filled it with things nobody asked for, so it no longer decides anything.
+- 2026-12-28: a topic is no longer a list of channels to trust. Each source says what its titles must and must never be about, and everything is judged at the door. When in doubt it stays out: a feed with less in it beats one that annoys.
+- 2026-12-28: friends get a public address that only reads, before there is any chat. It's a separate server in the same program, so nothing personal is one forgotten check away.
 
 ## Phases
 
@@ -66,7 +69,9 @@ A, B and C together are the first version. H doesn't wait for G.
 
 The hub runs on the old laptop and the app opens over the private network: feed, map, library with uploads, lock, assistant access, and an ad blocker beside it. The board works as the key on the real hardware, but its own key hasn't been written into it for good yet.
 
-What waits for the owner: choosing the master password (E4), writing the board's key (A6), signing in the AI subscription (H13), putting the app on the iPhone (B22) and switching the ad blocker on for the devices (D15). Most steps marked partial need days of use or a check that hasn't been done.
+A quality check now decides what gets into the feed, and friends can look at the feed and the map on a public address.
+
+What waits for the owner: writing the board's key (A6), signing in the AI subscription (H13), putting the app on the iPhone (B22) and switching the ad blocker on for the devices (D15). Most steps marked partial need days of use or a check that hasn't been done.
 
 ## Phase A: The board opens a file
 
@@ -135,6 +140,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | B9 | The 40/40/20 mix | In 1,000 simulated cards every ten hold 4, 4 and 2, and with one pool empty it shows fewer cards and doesn't fill up from another | done 2026-12-28: rank tests hold 4, 4 and 2 in every ten, and with an empty pool there are fewer cards | ranking | |
 | B10 | Close surprises with a "because you like" line | In a sample of 50, each one has a real stored link to something liked and none was shown before | partial 2026-12-28: every surprise names the liked thing it comes from. The sample of 50 hasn't been checked | ranking | |
 | B11 | New niches and content types, one new thing at a time: a new niche in a familiar format, or a new format on a familiar topic | Never two in a row from the same field, "keep" gives the niche a week in the feed before it stays or goes, and "not now" keeps it away for 30 days | partial 2026-12-28: trials with keep and not now work. The week and the 30 days haven't passed | ranking | |
+| B24 | A check at the door: what doesn't fit its topic, adverts, reactions, gossip, clickbait and things that did badly with the people who saw them never get in | Every title let in on one day is read by hand and none is in the wrong topic, and what was turned away is listed with its reason and can be let in by the owner | partial 2026-12-28: all titles let in from the real sources were read, and what was wrong was fixed. The list is in the app. Reading each thing for how interesting it is works in tests and starts once H13 is signed in | hub, web | |
 | B13 | One week of real use | Seven days of opens, likes and skips are recorded and compared with the gate | todo | ranking | owner |
 
 ## Phase C: The map
@@ -191,7 +197,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | E1 | Paired devices open while the board is in, and lock when it's pulled | Within 10 seconds of pulling the board every device is locked, and the hub has dropped its keys from memory | partial 2026-12-28: a disconnected board locks the hub within 5 seconds. Not tried with several devices open | security | |
 | E2 | Two databases on the hub, a plain one for public things and an encrypted one for everything personal, including the history and likes collected since B1 | 20 known phrases put in beforehand can't be found anywhere in a raw copy of the disk, or the ones that can are explained in docs/security.md | partial 2026-12-28: tests find no known text of personal files or marks on the disk. The 20-phrase check hasn't been done | security | |
 | E3 | A locked mode that still shows public content, without personal ranking | With the board out the feed still works, and nothing on screen or in the API shows a like, a note or any history | partial 2026-12-28: the feed works while locked and shows no likes or files | hub, web | |
-| E4 | Set the real master password in the app | It opens everything with the board unplugged, and it doesn't appear in any log, file or crash report | todo | security | owner |
+| E4 | Set the real master password in the app | It opens everything with the board unplugged, and it doesn't appear in any log, file or crash report | partial 2026-12-28: the owner set it in the app. Opening everything with it after the board is unplugged hasn't been tried yet | security | owner |
 | E5 | Decide if unlocking also needs a button press on the board or a face check on the phone | The choice and the reason are under Decisions, with steps added if it needs work | todo | security | owner |
 | E6 | Post-quantum key exchange on the connection between all devices | Each pair of devices is shown to use it, and the app warns when one falls back to the older kind | todo | security | |
 
@@ -233,6 +239,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | G4 | Invite and remove a friend | An invite works once and expires, and a removed friend can't read or send anything new | todo | chat, security | |
 | G5 | Send a card from the feed into a chat | It opens on the friend's phone, and nothing about the owner's likes or history goes with it | todo | chat, web | |
 | G6 | Someone else reviews the security before more people join | Their findings are fixed or listed in docs/security.md | todo | security | owner |
+| G7 | A public address where friends can look at the feed and the map without an account | It opens from outside the private network, every request that isn't on its list is refused, nothing about the owner's likes, history or files is in any answer, and one switch closes it | done 2026-12-28: opened through the public internet on phone and desktop sizes, personal requests answer 404, TestVisitorsOnlySeeWhatIsOpen covers the rest, and the switch is on the Home lab page | web, security | |
 
 ## Phase H: Its own goals, and a voice
 

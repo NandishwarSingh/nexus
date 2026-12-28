@@ -1,0 +1,274 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"math"
+	"regexp"
+	"slices"
+	"time"
+)
+
+// The door decides what comes into the feed. Everything a source brings is judged by what
+// it is, not by where it comes from, and what is turned away is kept as a line with the reason.
+
+const (
+	out  = 0
+	in   = 1
+	wait = 2
+)
+
+// What nobody opens a feed for, whatever the topic is.
+var rubbish = []struct {
+	is  *regexp.Regexp
+	why string
+}{
+	{regexp.MustCompile(`(?i)\b(\d+ ?% off|promo code|coupon|discount|giveaway|sponsored|black friday|flash sale|(?:best|early|holiday|new year) deals?|deals? of the (?:day|week)|price drop|buy now|affiliate|webinar|sale ends|now shipping|now available|pre-?orders?|year-end sale|blu-ray only)\b`), "It's an advert"},
+	{regexp.MustCompile(`(?i)\b(teaser|first look|coming soon|releasing (?:on|tomorrow|today|this|\d)|out now|out tomorrow|pre-?save|stream now|save the date|tickets? (?:on sale|live|out|now)|tour (?:dates|announce\w*|vlog)|see you (?:there|this|in|at)|new video out|promo\b)`), "It only announces something"},
+	{regexp.MustCompile(`(?i)\b(reacts? to|reaction|reacting|roast(?:s|ed|ing)?|trailer (?:review|breakdown)|movie explained|ending explained)\b`), "It's someone reacting to something else"},
+	{regexp.MustCompile(`(?i)\b(net worth|dating|girlfriend|boyfriend|baby bump|spotted with|affair|break-?up rumou?rs?|rumou?rs?|horoscope|zodiac|wardrobe malfunction|flaunts|stuns in|viral (?:video|clip|moment|post)|goes viral|netizens|trolled|slams|box office (?:collection|day)|bigg boss)\b`), "It's gossip"},
+	{regexp.MustCompile(`(?i)(\byou won'?t believe\b|\bhere'?s (?:why|what|how|everything)\b|\beverything (?:we|you) (?:know|need)\b|\bthis is why\b|\bwhat happened next\b|\bshocking\b|\bmust[- ](?:have|watch|see|buy)\b|\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|tips|times|must)\b|\bbest .{3,60} (?:in|of|for) 20\d\d\b)`), "It's written to be clicked, not read"},
+	{regexp.MustCompile(`(?i)(#\w+[^#]*){3,}`), "It's mostly hashtags"},
+}
+
+// known is how many things a source needs before they can be compared with each other.
+const known = 5
+
+// Usual is what a source's things normally get, so each is compared with its own neighbours:
+// a small channel isn't held against a big one.
+type Usual struct {
+	views, likes float64 // in the middle of the list
+	rate         float64 // likes per view
+	age          float64 // days
+}
+
+func middle(l []float64) float64 {
+	if len(l) < known {
+		return 0
+	}
+	slices.Sort(l)
+	return l[len(l)/2]
+}
+
+func usual(l []Item, s Source, now time.Time) Usual {
+	var views, likes, rate, age []float64
+	for _, i := range l {
+		a := now.Sub(time.Unix(i.Date, 0)).Hours() / 24
+		if i.Kept || a < 2 || i.Views+i.Likes == 0 || !Fits(i.Title, s.Must, s.Never) {
+			continue
+		}
+		age = append(age, a)
+		likes = append(likes, float64(i.Likes))
+		if i.Views > 0 {
+			views = append(views, float64(i.Views))
+			rate = append(rate, float64(i.Likes)/float64(i.Views))
+		}
+	}
+	return Usual{middle(views), middle(likes), middle(rate), middle(age)}
+}
+
+// expected is what a thing this old should have by now, when mid is normal at a source's middle age.
+// Most of what a thing ever gets it gets early, so it grows much slower than time.
+func (u Usual) expected(mid, days float64) float64 {
+	if u.age == 0 {
+		return mid
+	}
+	return mid * math.Pow(min(days/u.age, 1), 0.4)
+}
+
+const (
+	enoughViews = 1500 // fewer than this after three days, and nobody was much interested
+	enoughLikes = 25
+	poor        = 0.3 // a thing below this part of what's usual did badly
+)
+
+// judge says whether an item comes in, and why not. Every rule it breaks is a reason by itself.
+func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) (int, string) {
+	if !Fits(i.Title, s.Must, s.Never) {
+		return out, "It isn't about this topic"
+	}
+	for _, r := range rubbish {
+		if r.is.MatchString(i.Title) {
+			return out, r.why
+		}
+	}
+	days := now.Sub(time.Unix(i.Date, 0)).Hours() / 24
+	late := func(why string) (int, string) {
+		if days < 3 {
+			return wait, "Too new to tell"
+		}
+		return out, why
+	}
+	if i.Views > 0 || i.YT != "" {
+		v, l := float64(i.Views), float64(i.Likes)
+		if v < max(enoughViews, poor*u.expected(u.views, days)) {
+			return late("Few people watched it")
+		}
+		// What more people watch than usual always has fewer likes for each view, so there the likes say nothing.
+		if l < enoughLikes || v < 2*u.expected(u.views, days) && l/v < 0.45*u.rate {
+			return late("The people who watched it didn't like it much")
+		}
+	} else if i.Likes > 0 && float64(i.Likes) < poor*u.expected(u.likes, days) {
+		return late("Few people liked it")
+	}
+	if i.Kind == "article" && i.ReadState == "short" && i.Likes == 0 {
+		return out, "There's almost nothing to read"
+	}
+	if opinion != "" && opinion != "yes" {
+		return out, opinion
+	}
+	if opinion == "" && asks && now.Sub(time.Unix(i.Added, 0)) < 12*time.Hour {
+		return wait, "Not read yet"
+	}
+	return in, ""
+}
+
+// Judge goes over everything one source brought, or everything there is when source is 0.
+// It is asked again whenever something is known that wasn't: new numbers, the text, an opinion.
+func (d *DB) Judge(ctx context.Context, source int64) error {
+	sources, err := d.Sources(ctx, `WHERE ? = 0 OR id = ?`, source, source)
+	if err != nil {
+		return err
+	}
+	topics, err := d.Topics(ctx)
+	if err != nil {
+		return err
+	}
+	from, weight := map[int64]Source{}, map[string]float64{}
+	for _, s := range sources {
+		from[s.ID] = s
+	}
+	for _, t := range topics {
+		weight[t.ID] = t.Weight
+	}
+	type entry struct {
+		Item
+		fit              int
+		refused, opinion string
+		let, mine        bool
+	}
+	rows, err := d.QueryContext(ctx, `SELECT id, source, topic, kind, title, date, added, views, likes, yt, kept, read_state, fit, refused, opinion, let, mine FROM items WHERE ? = 0 OR source = ?`, source, source)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	by := map[int64][]entry{}
+	for rows.Next() {
+		var e entry
+		if err := rows.Scan(&e.ID, &e.Source, &e.Topic, &e.Kind, &e.Title, &e.Date, &e.Added, &e.Views, &e.Likes, &e.YT, &e.Kept, &e.ReadState, &e.fit, &e.refused, &e.opinion, &e.let, &e.mine); err != nil {
+			return err
+		}
+		by[e.Source.Int64] = append(by[e.Source.Int64], e)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	now := time.Now()
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id, l := range by {
+		s, sent := from[id]
+		items := make([]Item, len(l))
+		for k, e := range l {
+			items[k] = e.Item
+		}
+		u := usual(items, s, now)
+		for _, e := range l {
+			fit, why := in, ""
+			switch {
+			case e.let || e.mine:
+				// The owner has the last word.
+			case weight[e.Topic] <= 0, !e.Kept && (!sent || s.Off):
+				fit, why = out, "You don't follow this any more"
+			case e.Kept:
+				// Picked by hand.
+			default:
+				fit, why = judge(e.Item, s, u, e.opinion, d.Asks.Load(), now)
+			}
+			if fit == e.fit && why == e.refused {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE items SET fit = ?, refused = ? WHERE id = ?`, fit, why, e.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// Refused is one line of what was turned away.
+type Refused struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	By    string `json:"by"`
+	URL   string `json:"url"`
+	Topic string `json:"topic"`
+	Why   string `json:"why"`
+	Added int64  `json:"-"`
+}
+
+// TurnedAway lists what the door refused in the last two weeks, newest first, and how much for each reason.
+func (d *DB) TurnedAway(ctx context.Context, most int) (l []Refused, why map[string]int, in, waiting int, err error) {
+	l, why = []Refused{}, map[string]int{}
+	since := time.Now().AddDate(0, 0, -14).Unix()
+	rows, err := d.QueryContext(ctx, `SELECT i.id, i.title, coalesce(nullif(i.by, ''), i.site), i.url, t.name, i.refused, i.added, i.fit FROM items i JOIN topics t ON t.id = i.topic
+		WHERE i.added > ? AND i.source IS NOT NULL AND t.weight > 0 AND i.refused <> 'You don''t follow this any more' ORDER BY i.added DESC, i.title`, since)
+	if err != nil {
+		return nil, nil, 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r Refused
+		var fit int
+		if err := rows.Scan(&r.ID, &r.Title, &r.By, &r.URL, &r.Topic, &r.Why, &r.Added, &fit); err != nil {
+			return nil, nil, 0, 0, err
+		}
+		switch fit {
+		case 1:
+			in++
+		case wait:
+			waiting++
+		default:
+			why[r.Why]++
+			if len(l) < most {
+				l = append(l, r)
+			}
+		}
+	}
+	return l, why, in, waiting, rows.Err()
+}
+
+// Let brings in something the door refused.
+func (d *DB) Let(ctx context.Context, id string) error {
+	r, err := d.ExecContext(ctx, `UPDATE items SET let = 1, fit = 1, refused = '' WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// Unread gives what nobody has an opinion on yet and nothing else speaks against.
+func (d *DB) Unread(ctx context.Context, most int) ([]Item, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE opinion = '' AND kept = 0 AND let = 0 AND source IS NOT NULL AND kind <> 'radio' AND (fit = 1 OR fit = 2 AND refused = 'Not read yet') AND added > ? AND topic IN (SELECT id FROM topics WHERE slot <> 'news') ORDER BY fit DESC, added DESC LIMIT ?`, time.Now().AddDate(0, 0, -14).Unix(), cmp.Or(most, 40))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var l []Item
+	for rows.Next() {
+		i, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		l = append(l, i)
+	}
+	return l, rows.Err()
+}

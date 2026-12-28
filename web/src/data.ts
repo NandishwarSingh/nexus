@@ -33,6 +33,9 @@ export interface Boot {
   marks: Marks; vault: Vault; claude: boolean; map: { nodes: number; links: number }; at: string;
 }
 
+/** Somebody else is looking. The hub gives them only the feed and the map, so the app leaves the rest out. */
+export const guest = typeof document !== "undefined" && document.documentElement.hasAttribute("data-guest");
+
 /** Every item the app has seen since it opened, by name. */
 export const byId: Record<string, Item> = {};
 export function learn(l: Item[] | undefined | null): string[] {
@@ -57,7 +60,7 @@ function put(b: Pick<Boot, "topics" | "headlines" | "mix" | "stations">) {
  * so there is something to read when the home lab is out of reach. */
 const LAST = "/last-feed";
 async function keep(b: Boot) {
-  if (!("caches" in window)) return;
+  if (guest || !("caches" in window)) return;
   const { topics, headlines, mix, stations, feed, at } = b;
   const open = (l: Item[]) => l.filter((i) => !i.lib);
   const c = await caches.open("feed-1");

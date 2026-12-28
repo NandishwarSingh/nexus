@@ -91,3 +91,27 @@ func TestTasteChangesTheOrder(t *testing.T) {
 		t.Fatalf("skipped topic %d cards, liked topic %d", low, high)
 	}
 }
+
+// What was asked for a lot comes a lot, what was asked for sometimes comes sometimes, on every visit.
+func TestTopicsGetTheirShare(t *testing.T) {
+	want := map[string]float64{"tv": 3, "films": 2, "linux": 2, "band": 1.5, "singer": 0.5}
+	var p []Thing
+	for topic, w := range want {
+		for k := range 200 {
+			p = append(p, Thing{ID: fmt.Sprintf("%s-%d", topic, k), Slot: Like, Topic: topic, Weight: w, Source: fmt.Sprintf("%s-s%d", topic, k%4), Kind: []string{"video", "song", "article"}[k%3], Date: now.Add(-time.Duration(k) * time.Hour)})
+		}
+	}
+	n, all := map[string]int{}, 0
+	for visit := range 300 {
+		for _, x := range Mix(p, Taste{}, 20, now, uint64(visit)) {
+			n[x.Topic]++
+			all++
+		}
+	}
+	for topic, w := range want {
+		got, ask := float64(n[topic])/float64(all), w/9
+		if got < ask*0.75 || got > ask*1.3 {
+			t.Errorf("%s got %.0f%% of the places, asked for %.0f%%", topic, got*100, ask*100)
+		}
+	}
+}

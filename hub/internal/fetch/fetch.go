@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ type Fetcher struct {
 	mu    sync.Mutex
 	hosts map[string]time.Time
 }
+
+// dated is how NASA names its picture of the day. The date is shown beside it anyway.
+var dated = regexp.MustCompile(`^APOD: \d{4} \w+ \d+ [–-] `)
 
 // reader turns one source's answer into items.
 type reader func(ctx context.Context, f *Fetcher, s *store.Source) ([]store.Item, error)
@@ -128,6 +132,7 @@ func (f *Fetcher) one(ctx context.Context, s store.Source) {
 		if i.Title == "" || i.URL == "" {
 			continue
 		}
+		i.Title = dated.ReplaceAllString(i.Title, "")
 		isNew, err := f.DB.Put(ctx, i)
 		if err != nil {
 			f.Log.Warn("couldn't store an item", "source", s.Title, "err", err)
@@ -135,6 +140,11 @@ func (f *Fetcher) one(ctx context.Context, s store.Source) {
 		}
 		if isNew {
 			fresh++
+		}
+	}
+	if len(items) > 0 {
+		if err := f.DB.Judge(ctx, s.ID); err != nil {
+			f.Log.Warn("couldn't judge what came in", "source", s.Title, "err", err)
 		}
 	}
 	now := time.Now().Unix()

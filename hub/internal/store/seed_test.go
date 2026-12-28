@@ -1,0 +1,132 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestFits(t *testing.T) {
+	const films = `\b(kung ?fu|ann example|shaolin|drunken master)\b`
+	for _, c := range []struct {
+		title, must, never string
+		want               bool
+	}{
+		{"BOATS (Part 1) Movie Reaction! | Aamir Khan", films, "", false},
+		{"Ann Example returns as Asian Hawk", films, "", true},
+		{"Sword Master REACTION!", films, `\breact(s|ion|ing)?\b`, false},
+		{"Thoughts on GTA 6 After 20+ Hours", `\b(song|official|audio)\b`, "", false},
+		{"Anything at all", "", "", true},
+		{"A broken pattern lets nothing through", "(", "", false},
+	} {
+		if got := Fits(c.title, c.must, c.never); got != c.want {
+			t.Errorf("%q: %v", c.title, got)
+		}
+	}
+}
+
+func TestSameStory(t *testing.T) {
+	a := "Man Takes Mumbai Auto Driver To Test Singer Concert, Singer Reacts To Viral Video"
+	if !SameStory(a, "Fan invites auto driver to Test Singer's concert in Mumbai, singer reacts to viral video") {
+		t.Error("the same evening counted twice")
+	}
+	if SameStory(a, "Test Singer announces a new album for spring") {
+		t.Error("two stories about one singer are two stories")
+	}
+}
+
+// What the owner takes out of the file is gone from the feed, and what a mixed channel brings in is checked one by one.
+func TestTheFileDecides(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	d, err := Open(ctx, filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	load := func(s string) {
+		t.Helper()
+		p := filepath.Join(dir, "sources.json")
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.LoadSeed(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load(`{"topics": [
+		{"id": "films", "name": "Sword films", "slot": "like", "sources": [{"kind": "youtube", "url": "https://a.example/mixed", "title": "Mixed"}]},
+		{"id": "pitches", "name": "Pitches", "slot": "like", "sources": [{"kind": "youtube", "url": "https://a.example/pitches", "title": "Pitches"}]}],
+		"items": [{"Topic": "pitches", "Kind": "video", "Title": "Picked once", "URL": "https://a.example/picked"}]}`)
+	put := func(topic, source, title string) {
+		t.Helper()
+		var id int64
+		if err := d.QueryRowContext(ctx, `SELECT id FROM sources WHERE title = ?`, source).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Put(ctx, Item{Source: sql.NullInt64{Int64: id, Valid: true}, Topic: topic, Kind: "video", Title: title, URL: "https://a.example/" + ID(title), Views: 9000, Likes: 400}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Judge(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("films", "Mixed", "BOATS, the whole story in ten minutes")
+	put("films", "Mixed", "Ann Example explains a fight")
+	put("pitches", "Pitches", "A company for perfume")
+	shown := func() (out []string) {
+		l, err := d.Items(ctx, `WHERE date > 0 ORDER BY title`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, i := range l {
+			out = append(out, i.Title)
+		}
+		return
+	}
+	if got := shown(); len(got) != 4 {
+		t.Fatalf("before: %q", got)
+	}
+	load(`{"topics": [{"id": "films", "name": "Sword films", "slot": "like", "weight": 2, "sources": [{"kind": "youtube", "url": "https://a.example/mixed", "title": "Mixed", "must": "ann example|sword"}]}]}`)
+	if got := shown(); !slices.Equal(got, []string{"Ann Example explains a fight"}) {
+		t.Fatalf("after: %q", got)
+	}
+	on, err := d.Sources(ctx, `WHERE off = 0`)
+	if err != nil || len(on) != 1 || on[0].Title != "Mixed" {
+		t.Fatalf("sources still on: %+v (%v)", on, err)
+	}
+	// Nothing was thrown away, so putting it back brings it back.
+	load(`{"topics": [{"id": "pitches", "name": "Pitches", "slot": "like", "sources": [{"kind": "youtube", "url": "https://a.example/pitches", "title": "Pitches"}]}]}`)
+	if got := shown(); !slices.Equal(got, []string{"A company for perfume"}) {
+		t.Fatalf("back again: %q", got)
+	}
+}
+
+func TestALinkPutAnotherWayReplacesTheOldOne(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	d, err := Open(ctx, filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	p := filepath.Join(dir, "sources.json")
+	for _, how := range []string{"plays the lead", "plays the lead", "has the main part"} {
+		s := fmt.Sprintf(`{"nodes": [{"id": "a", "label": "A", "kind": "film"}, {"id": "b", "label": "B", "kind": "person"}],
+			"links": [{"a": "a", "b": "b", "how": %q, "source": "A book"}, {"a": "a", "b": "b", "how": "wrote it", "source": "Another book"}]}`, how)
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.LoadSeed(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := d.QueryRowContext(ctx, `SELECT group_concat(how, ', ' ORDER BY how) FROM links`).Scan(&got); err != nil || got != how+", wrote it" {
+			t.Fatalf("links say %q, %v", got, err)
+		}
+	}
+}

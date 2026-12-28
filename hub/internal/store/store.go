@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
@@ -21,7 +22,16 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-type DB struct{ *sql.DB }
+type DB struct {
+	*sql.DB
+	// Asks is set while a reader is there to give its opinion. New things wait for it.
+	Asks atomic.Bool
+	// open is what a visitor may read: nothing the owner added, nothing the door turned away.
+	open bool
+}
+
+// Visitor gives the same database as a visitor sees it.
+func (d *DB) Visitor() *DB { return &DB{DB: d.DB, open: true} }
 
 // Open opens the public database and brings its tables up to date.
 func Open(ctx context.Context, path string) (*DB, error) {
@@ -38,7 +48,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return &DB{db}, nil
+	return &DB{DB: db}, nil
 }
 
 // Migrate runs the timestamped files in dir that haven't run yet.
@@ -63,6 +73,8 @@ type Topic struct {
 	Img     string `json:"img"`
 	Since   int64  `json:"since"`
 	Place   int    `json:"place"`
+	// Weight is how much of it the owner asked for. Nothing of a topic with 0 is shown.
+	Weight float64 `json:"weight"`
 }
 
 type Source struct {
@@ -83,6 +95,8 @@ type Source struct {
 	FoundBy       string
 	TrialUntil    int64
 	Off           bool
+	// Must and Never are patterns every title from here is held against, see Fits.
+	Must, Never string
 }
 
 type Comment struct {
@@ -183,9 +197,14 @@ func (d *DB) Put(ctx context.Context, i Item) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO items (id, source, topic, kind, title, by, site, url, date, added, lede, body, img, w, h, yt, src, len, views, likes, net, who, at, av, credit, words, kept, why, path)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-		i.ID, i.Source, i.Topic, i.Kind, i.Title, i.By, i.Site, i.URL, i.Date, now, i.Lede, i.Body, i.Img, i.W, i.H, i.YT, i.Src, i.Len, i.Views, i.Likes, i.Net, i.Who, i.At, i.Av, i.Credit, i.Words, i.Kept, i.Why, i.Path)
+	// What a source brings waits at the door until it was judged.
+	fit := in
+	if i.Source.Valid && !i.Kept {
+		fit = wait
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO items (id, source, topic, kind, title, by, site, url, date, added, lede, body, img, w, h, yt, src, len, views, likes, net, who, at, av, credit, words, kept, why, path, fit)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+		i.ID, i.Source, i.Topic, i.Kind, i.Title, i.By, i.Site, i.URL, i.Date, now, i.Lede, i.Body, i.Img, i.W, i.H, i.YT, i.Src, i.Len, i.Views, i.Likes, i.Net, i.Who, i.At, i.Av, i.Credit, i.Words, i.Kept, i.Why, i.Path, fit)
 	if err != nil {
 		return false, err
 	}
@@ -205,12 +224,12 @@ func (d *DB) Put(ctx context.Context, i Item) (bool, error) {
 }
 
 func (d *DB) Item(ctx context.Context, id string) (Item, error) {
-	return scanItem(d.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ?`, id))
+	return scanItem(d.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ? AND (? = 0 OR fit = 1 AND mine = 0)`, id, d.open))
 }
 
-// Items runs a query that picks items; where starts after "FROM items".
+// Items runs a query that picks items; where starts after "FROM items". What the door turned away is never among them.
 func (d *DB) Items(ctx context.Context, where string, args ...any) ([]Item, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM items `+where, args...)
+	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM (SELECT rowid, * FROM items WHERE fit = 1 AND (? = 0 OR mine = 0)) AS items `+where, append([]any{d.open}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +263,7 @@ func (d *DB) Comments(ctx context.Context, id string) ([]Comment, error) {
 }
 
 func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
-	rows, err := d.QueryContext(ctx, `SELECT id, name, about, node, slot, because, img, since, place FROM topics ORDER BY place, name`)
+	rows, err := d.QueryContext(ctx, `SELECT id, name, about, node, slot, because, img, since, place, weight FROM topics ORDER BY place, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +271,7 @@ func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
 	var out []Topic
 	for rows.Next() {
 		var t Topic
-		if err := rows.Scan(&t.ID, &t.Name, &t.About, &t.Node, &t.Slot, &t.Because, &t.Img, &t.Since, &t.Place); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.About, &t.Node, &t.Slot, &t.Because, &t.Img, &t.Since, &t.Place, &t.Weight); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -260,7 +279,7 @@ func (d *DB) Topics(ctx context.Context) ([]Topic, error) {
 	return out, rows.Err()
 }
 
-const sourceCols = `id, kind, url, title, topic, img, every, next_at, last_ok, fails, error, etag, modified, allow_download, found_by, trial_until, off`
+const sourceCols = `id, kind, url, title, topic, img, every, next_at, last_ok, fails, error, etag, modified, allow_download, found_by, trial_until, off, must, never`
 
 func (d *DB) Sources(ctx context.Context, where string, args ...any) ([]Source, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+sourceCols+` FROM sources `+where, args...)
@@ -271,7 +290,7 @@ func (d *DB) Sources(ctx context.Context, where string, args ...any) ([]Source, 
 	var out []Source
 	for rows.Next() {
 		var s Source
-		if err := rows.Scan(&s.ID, &s.Kind, &s.URL, &s.Title, &s.Topic, &s.Img, &s.Every, &s.NextAt, &s.LastOK, &s.Fails, &s.Error, &s.ETag, &s.Modified, &s.AllowDownload, &s.FoundBy, &s.TrialUntil, &s.Off); err != nil {
+		if err := rows.Scan(&s.ID, &s.Kind, &s.URL, &s.Title, &s.Topic, &s.Img, &s.Every, &s.NextAt, &s.LastOK, &s.Fails, &s.Error, &s.ETag, &s.Modified, &s.AllowDownload, &s.FoundBy, &s.TrialUntil, &s.Off, &s.Must, &s.Never); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

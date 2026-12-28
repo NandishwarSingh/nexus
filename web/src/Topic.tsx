@@ -1,7 +1,7 @@
 import { Button, EmptyState, Tab, TabList, Tabs } from "hosanna-ui";
 import { useEffect, useState } from "react";
 import { read } from "./api";
-import { byId, learnLabels, topics } from "./data";
+import { byId, guest, learnLabels, topics } from "./data";
 import { Ghosts } from "./Home";
 import { useEnd, useList } from "./list";
 import type { MapPart } from "./Map";
@@ -31,13 +31,13 @@ export function TopicPage({ id }: { id: string }) {
       <header className="nx-topic__head">
         <img src={t.img} alt="" />
         <div><h1>{t.name}</h1><p>{t.about}</p></div>
-        <div className="nx-topic__acts">
+        {!guest && <div className="nx-topic__acts">
           {t.trial && !kept ? (
             <><Button variant="primary" onClick={() => decide(id, "keep")}>Keep</Button><Button variant="secondary" onClick={() => decide(id, "later")}>Not now</Button></>
           ) : (
             <><Button variant={followed ? "secondary" : "primary"} onClick={() => toggle("followed", id)}>{followed ? "Following" : "Follow"}</Button><Button variant="ghost" aria-pressed={muted} onClick={() => toggle("muted", id)}>{muted ? "Muted" : "Mute"}</Button></>
           )}
-        </div>
+        </div>}
       </header>
       {t.trial && <p className="nx-tag nx-tag--wide" data-slot="new"><i /><b>On trial</b><span>{kept === "keep" ? "Kept for a week, then it's up to what you open." : kept === "later" ? "Resting for 30 days." : t.trial}</span></p>}
       <div className="nx-topic__cols">

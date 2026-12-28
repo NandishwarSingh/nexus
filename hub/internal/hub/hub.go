@@ -40,10 +40,15 @@ type Hub struct {
 	// SignIn is the command that signs Claude in on this machine, shown in the app.
 	SignIn string
 	Asker  Asker
+	// Guest is set on the copy of the hub that visitors see, see guest.go.
+	Guest bool
+	// Share is the public address visitors come by. Empty, there are no visitors.
+	Share string
 
 	mu    sync.Mutex
 	lines map[string]*line
 	order []string
+	keep  shelf // only for visitors
 }
 
 // line is one visit's feed: what was shown so far, so a second page follows from the first.
@@ -116,6 +121,7 @@ func (h *Hub) topics(ctx context.Context) (names, error) {
 
 func (h *Hub) view(i store.Item, ts names, full bool) View {
 	t := ts[i.Topic]
+	i.Title, i.By = tidy(i)
 	v := View{ID: i.ID, Kind: i.Kind, Title: i.Title, By: i.By, Site: i.Site, Topic: i.Topic, Slot: t.Slot, Because: t.Because, Why: i.Why, Path: []string{}, Len: clock(i.Len), Views: i.Views, Likes: i.Likes, YT: i.YT, URL: i.URL,
 		Credit: i.Credit, Lede: i.Lede, Net: i.Net, Who: i.Who, At: i.At, W: i.W, H: i.H}
 	if i.Kind != "radio" && i.Date > 0 {
@@ -151,6 +157,9 @@ func (h *Hub) view(i store.Item, ts names, full bool) View {
 	if v.Why == "" {
 		v.Why = why(i, t)
 	}
+	if h.Guest {
+		v.Because, v.Why = "", guestWhy(i, t)
+	}
 	return v
 }
 
@@ -166,6 +175,9 @@ func why(i store.Item, t store.Topic) string {
 		return "You like " + t.Because + ", and " + strings.ToLower(t.Name[:1]) + t.Name[1:] + " is one step away from that. It came from " + i.Site + "."
 	case t.Slot == "new":
 		return fresh + ". It gets a few places a day until you say whether it stays."
+	}
+	if t.Slot == "like" && t.Because != "" {
+		return t.Because + " is on your list, and this came in from " + i.Site + "."
 	}
 	return "You follow " + t.Name + ", and this came in from " + i.Site + "."
 }
@@ -238,31 +250,14 @@ func (h *Hub) Marks(ctx context.Context) (Marks, error) {
 	return m, cmp.Or(err, terr)
 }
 
-// taste turns likes, skips, what was opened and what was watched before into weights.
+// taste turns likes, skips and what was opened into weights.
 // Every like loses half its say in a month, so old moods fade.
 func (h *Hub) taste(ctx context.Context) rank.Taste {
 	t := rank.Taste{Topic: map[string]float64{}, Source: map[string]float64{}, Kind: map[string]float64{}}
 	topic, source, kind := map[string]float64{}, map[string]float64{}, map[string]float64{}
 	now := time.Now().Unix()
 	_ = h.Vault.With(func(db *sql.DB) error {
-		rows, err := db.QueryContext(ctx, `SELECT topic, name, n FROM interests`)
-		if err != nil {
-			return err
-		}
-		sum := map[string]float64{}
-		for rows.Next() {
-			var tp, name string
-			var n float64
-			if rows.Scan(&tp, &name, &n) == nil {
-				sum[tp] += n
-				source[name] += math.Log1p(n) / 4
-			}
-		}
-		rows.Close()
-		for k, v := range sum {
-			topic[k] += math.Log1p(v) / 8
-		}
-		rows, err = db.QueryContext(ctx, `SELECT item, what, at FROM marks WHERE at > ?`, now-120*86400)
+		rows, err := db.QueryContext(ctx, `SELECT item, what, at FROM marks WHERE at > ?`, now-120*86400)
 		if err != nil {
 			return err
 		}
@@ -321,7 +316,37 @@ func (h *Hub) taste(ctx context.Context) rank.Taste {
 // ready picks items that have their picture and text, so nothing in the feed is half there.
 const ready = `(img_state = 'ok' OR ((img = '' OR img_state = 'none') AND kind IN ('article', 'post'))) AND (kind <> 'article' OR read_state <> '')`
 
-func (h *Hub) pool(ctx context.Context, line *line) ([]rank.Thing, map[string]View, error) {
+// pool is everything that could come next for one visit.
+func (h *Hub) pool(ctx context.Context, l *line) ([]rank.Thing, map[string]View, error) {
+	if !h.Guest {
+		return h.choose(ctx, l)
+	}
+	// All visitors choose from the same things, so those are looked up once a minute and not for each of them.
+	type both struct {
+		pool  []rank.Thing
+		views map[string]View
+	}
+	b, err := kept(h, "pool", func() (both, error) {
+		p, v, err := h.choose(ctx, &line{})
+		return both{p, v}, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	had := map[string]bool{}
+	for _, id := range l.ids {
+		had[id] = true
+	}
+	out := make([]rank.Thing, 0, len(b.pool))
+	for _, t := range b.pool {
+		if !had[t.ID] {
+			out = append(out, t)
+		}
+	}
+	return out, b.views, nil
+}
+
+func (h *Hub) choose(ctx context.Context, line *line) ([]rank.Thing, map[string]View, error) {
 	ts, err := h.topics(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -365,17 +390,48 @@ func (h *Hub) pool(ctx context.Context, line *line) ([]rank.Thing, map[string]Vi
 	}
 	views := map[string]View{}
 	var pool []rank.Thing
+	told := map[string][]string{}
+	best, most := map[string]string{}, map[string]int64{}
+	// Three skips and not one like, and that channel or paper is done here.
+	skipped := map[string]int{}
+	for _, i := range items {
+		switch {
+		case m.Votes[i.ID] == "down":
+			skipped[i.By]++
+		case m.Votes[i.ID] == "up" || slices.Contains(m.Saved, i.ID):
+			skipped[i.By] = -1000
+		}
+	}
+	for _, i := range items {
+		if k := sameSong(i); k != "" && (skip[i.ID] || best[k] == "" || !skip[best[k]] && most[k] < i.Views) {
+			// The video, the words and the live take of a song are one song: the one most people played.
+			best[k], most[k] = i.ID, i.Views
+		}
+		if skip[i.ID] && (i.Kind == "article" || i.Kind == "post") {
+			told[i.Topic] = append(told[i.Topic], i.Title)
+		}
+	}
 	for _, i := range items {
 		t := ts[i.Topic]
-		if skip[i.ID] || off[i.Topic] || t.Slot == "news" || t.Slot == "" {
+		if skip[i.ID] || off[i.Topic] || skipped[i.By] >= 3 || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
 			continue
+		}
+		if k := sameSong(i); k != "" && best[k] != i.ID {
+			continue
+		}
+		// Ten papers write about the same evening. One of them is enough.
+		if i.Kind == "article" || i.Kind == "post" {
+			if slices.ContainsFunc(told[i.Topic], func(x string) bool { return store.SameStory(x, i.Title) }) {
+				continue
+			}
+			told[i.Topic] = append(told[i.Topic], i.Title)
 		}
 		d := time.Unix(i.Date, 0)
 		if i.Kept {
 			// Hand-picked things don't grow old, they take their turn.
 			d = now.Add(-5 * 24 * time.Hour)
 		}
-		pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes})
+		pool = append(pool, rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: d, Views: i.Views, Likes: i.Likes, Weight: t.Weight})
 		views[i.ID] = h.view(i, ts, false)
 	}
 	for _, v := range h.ownForFeed(ctx, m.Seen) {
@@ -403,7 +459,11 @@ func (h *Hub) Page(ctx context.Context, name string, at, n int) (string, []View,
 		l = &line{seed: binary.BigEndian.Uint64(b)}
 		h.lines[name] = l
 		h.order = append(h.order, name)
-		if len(h.order) > 12 {
+		most := 12
+		if h.Guest {
+			most = 300
+		}
+		if len(h.order) > most {
 			delete(h.lines, h.order[0])
 			h.order = h.order[1:]
 		}
@@ -603,6 +663,9 @@ func (h *Hub) byLabel(ctx context.Context) map[string]string {
 
 func (h *Hub) ownViews(ctx context.Context) map[string]View {
 	out := map[string]View{}
+	if h.Guest {
+		return out
+	}
 	works, err := h.Lib.Works(ctx, false)
 	if err != nil {
 		return out
@@ -618,6 +681,9 @@ func (h *Hub) ownViews(ctx context.Context) map[string]View {
 
 // ownForFeed offers a film, the next episode of a series and two songs of an album, newest first.
 func (h *Hub) ownForFeed(ctx context.Context, seen []string) []View {
+	if h.Guest {
+		return nil
+	}
 	works, err := h.Lib.Works(ctx, false)
 	if err != nil || len(works) == 0 {
 		return nil

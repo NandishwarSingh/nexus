@@ -1,6 +1,6 @@
 import { Button, IconButton } from "hosanna-ui";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { type Item, ago, byId, headlines, mix, stations, topics } from "./data";
+import { type Item, ago, byId, guest, headlines, mix, stations, topics } from "./data";
 import * as I from "./icons";
 import { link } from "./Post";
 import { decide, play, set, useStore } from "./store";
@@ -86,8 +86,8 @@ export function Trials() {
       {trials.map((t) => (
         <div key={t.id}>
           <a href={`#/t/${t.id}`}>{t.img && <img src={t.img} alt="" loading="lazy" />}<span><b>{t.name}</b><small>{kept[t.id] === "keep" ? "Kept for a week." : kept[t.id] === "later" ? "Resting for 30 days." : t.trial}</small></span></a>
-          <p>{kept[t.id] ? <Button size="sm" variant="ghost" onClick={() => decide(t.id, undefined)}>Undo</Button>
-            : <><Button size="sm" variant="secondary" onClick={() => decide(t.id, "keep")}>Keep</Button><Button size="sm" variant="ghost" onClick={() => decide(t.id, "later")}>Not now</Button></>}</p>
+          {!guest && <p>{kept[t.id] ? <Button size="sm" variant="ghost" onClick={() => decide(t.id, undefined)}>Undo</Button>
+            : <><Button size="sm" variant="secondary" onClick={() => decide(t.id, "keep")}>Keep</Button><Button size="sm" variant="ghost" onClick={() => decide(t.id, "later")}>Not now</Button></>}</p>}
         </div>
       ))}
     </section>

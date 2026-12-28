@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -148,6 +149,8 @@ func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
 //	NEXUS_OWNER   the tailnet login that may come in
 //	NEXUS_DENY    tailnet addresses that may not, separated by commas
 //	NEXUS_OPEN    1 turns the door off, only for work on the hub itself
+//	NEXUS_GUESTS  address on this machine for visitors, 127.0.0.1:8485. Unset, there are none
+//	NEXUS_SHARE   the public address that leads there, such as https://home.tail1234.ts.net:8443
 //	NEXUS_BOARD   the serial port of the board that holds the key
 //	NEXUS_CLAUDE  path of the claude program, for free questions
 //	NEXUS_SIGNIN  the command that signs it in, shown in the app
@@ -216,6 +219,29 @@ func serve(ctx context.Context) error {
 		defer cancel()
 		_ = s.Shutdown(c)
 	}()
+	if at := os.Getenv("NEXUS_GUESTS"); at != "" {
+		h.Share = os.Getenv("NEXUS_SHARE")
+		host := ""
+		if u, err := url.Parse(h.Share); err == nil {
+			host = u.Hostname()
+		}
+		if host == "" && !door.Open {
+			return fmt.Errorf("NEXUS_SHARE says which address visitors come by, and it isn't set")
+		}
+		g := &http.Server{Addr: at, Handler: h.Visitors().GuestHandler(host, app.Files(), func() bool { return db.Meta(ctx, "guests") != "off" }), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 32 << 10}
+		go func() {
+			<-ctx.Done()
+			c, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			_ = g.Shutdown(c)
+		}()
+		go func() {
+			log.Info("visitors may come in", "at", at, "from", h.Share)
+			if err := g.ListenAndServe(); err != http.ErrServerClosed {
+				log.Error("nobody can visit", "err", err)
+			}
+		}()
+	}
 	log.Info("nexus is up", "version", version, "at", listen, "data", data)
 	if err := s.ListenAndServe(); err != http.ErrServerClosed {
 		return err

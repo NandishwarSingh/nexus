@@ -1,6 +1,6 @@
 import { Button, EmptyState, Skeleton } from "hosanna-ui";
 import { Fragment, type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ago, byId, topics } from "./data";
+import { ago, byId, guest, topics } from "./data";
 import * as I from "./icons";
 import { useEnd, useList } from "./list";
 import { Post } from "./Post";
@@ -26,11 +26,19 @@ export function Ghosts({ n = 3 }: { n?: number }) {
 /** One line at the top, only when there is something to do about it. */
 function Notice() {
   const { vault, away, at, stale } = useStore((s) => s.top);
+  if (guest) return <Welcome />;
   if (away) return <div className="nx-notice"><i /><p>The home lab is out of reach. This is from {ago(at)}, and nothing you tap is kept.</p><Button size="sm" variant="secondary" onClick={() => void load()}>Try again</Button></div>;
   if (!vault.password && !vault.board) return <div className="nx-notice"><I.Lock size={19} /><p>Choose your master password, so your likes and files are locked.</p><Button size="sm" variant="primary" onClick={() => go("/lock")}>Choose it</Button></div>;
   if (!vault.open) return <div className="nx-notice"><I.Lock size={19} /><p>Locked. Likes, history and files come back when you open it.</p><Button size="sm" variant="primary" onClick={() => go("/lock")}>Unlock</Button></div>;
   if (stale) return <div className="nx-notice"><i data-slot="new" /><p>New things came in.</p><Button size="sm" variant="secondary" onClick={() => { scrollTo({ top: 0 }); void load(); }}>Show them</Button></div>;
   return null;
+}
+
+/** What a visitor sees first, until they close it. */
+function Welcome() {
+  const [on, setOn] = useState(() => localStorage.getItem("nexus-welcome") !== "seen");
+  if (!on) return null;
+  return <div className="nx-notice"><I.Home size={19} /><p>This is one person's own feed: everything here is something they like, or might. Look around, it all opens right here.</p><Button size="sm" variant="secondary" onClick={() => { localStorage.setItem("nexus-welcome", "seen"); setOn(false); }}>Got it</Button></div>;
 }
 
 let last = "all";

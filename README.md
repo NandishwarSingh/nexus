@@ -15,6 +15,8 @@ Nexus is a working name, and this is young: it was built in days and one person 
 
 - One feed. Of every ten things, four are from what you like, four are close surprises and two are new topics or kinds
 - Feeds, YouTube channels, podcasts, Bluesky, Mastodon, Lemmy, Hacker News, public Telegram channels, Wikimedia Commons, xkcd and internet radio. It only reads what those sites offer for reading
+- Everything is checked before it gets in. A source can say what a title must and must never be about, adverts, reactions, teasers and gossip are dropped, and so is anything that did badly with the people who saw it. The app lists what was turned away and why, and you can overrule it
+- A second, public address for friends, if you want one. They can read the feed and the map and nothing else
 - Upload a whole folder. Films, series and songs are sorted by themselves, converted when a phone can't play them, and show up in the feed
 - PDFs, Office files, e-books, text and exported WhatsApp chats are read page by page, so you can search inside them
 - A map of how things are connected, with the source of every link
@@ -44,6 +46,8 @@ The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in f
 1. Put your settings in `/etc/nexus/nexus.env` ([example](deploy/nexus.env.example)) and your topics in `/etc/nexus/sources.json`
 2. `deploy/deploy.sh HOST` builds here, copies one file over and starts it. If the new version doesn't answer, the old one comes back
 3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
+
+To let friends look, set `NEXUS_GUESTS` and `NEXUS_SHARE` as in the example and run `tailscale funnel --bg --https=8443 http://127.0.0.1:8485`. That address works for anyone who has it. The Home lab page has the link and a switch to close it. [docs/security.md](docs/security.md) says what visitors can reach.
 
 ### With an assistant
 

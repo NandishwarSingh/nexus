@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Refused, api } from "./api";
-import { type Boot, type Marks, type Vault, boot, byId, learn, mix, topicOf } from "./data";
+import { type Boot, type Marks, type Vault, boot, byId, guest, learn, mix, topicOf } from "./data";
 
 export interface State extends Marks {
   /** What the app is doing about its data. */
@@ -80,7 +80,7 @@ export async function more() {
 const shown = new Map<string, string>(), told = new Set<string>();
 let timer = 0;
 export function show(id: string) {
-  if (told.has(id) || !state.vault.open || state.away) return;
+  if (told.has(id) || guest || !state.vault.open || state.away) return;
   told.add(id); shown.set(id, byId[id]?.slot ?? "");
   clearTimeout(timer);
   timer = window.setTimeout(() => {
@@ -95,6 +95,7 @@ const without = <T,>(a: T[], x: T) => a.filter((y) => y !== x);
 /** Changes the screen at once and the hub after it. If the hub says no, the screen goes back. */
 function change(p: Partial<State>, back: Partial<State>, call: () => Promise<unknown>) {
   set(p);
+  if (guest) return; // A visitor's taps last until they leave.
   call().catch((e) => { set(back); fail(e); });
 }
 export function toggle(key: "saved" | "muted" | "followed", id: string) {

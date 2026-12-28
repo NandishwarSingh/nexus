@@ -1,4 +1,5 @@
 {
+  "never": "giveaway|sponsored",
   "topics": [
     {"id": "kernel", "name": "Linux kernel", "about": "What changes in the kernel and who changes it.", "node": "kernel", "slot": "like", "because": "Example", "img": "", "sources": [
       {"kind": "feed", "url": "https://lwn.net/headlines/newrss", "title": "LWN"},
@@ -8,7 +9,7 @@
     ]},
     {"id": "space", "name": "Space", "about": "Pictures and news from telescopes and spacecraft.", "node": "space", "slot": "like", "because": "Example", "img": "", "sources": [
       {"kind": "apod", "url": "apod:", "title": "Astronomy Picture of the Day"},
-      {"kind": "feed", "url": "https://www.nasa.gov/feed/", "title": "NASA"},
+      {"kind": "feed", "url": "https://www.nasa.gov/feed/", "title": "NASA", "never": "webinar|internship"},
       {"kind": "bluesky", "url": "bluesky:uahirise.bsky.social", "title": "HiRISE"},
       {"kind": "commons", "url": "commons:Featured_pictures_of_astronomy", "title": "Wikimedia Commons"}
     ]},

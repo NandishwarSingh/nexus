@@ -2,7 +2,7 @@ import { Button, IconButton, Skeleton, Textarea, useToast } from "hosanna-ui";
 import { Fragment, useEffect, useState } from "react";
 import { Refused, api } from "./api";
 import { type Note, type Whole, ask, lookFor, whole } from "./ask";
-import { type Item, ago, labels, short } from "./data";
+import { type Item, ago, guest, labels, short } from "./data";
 import * as I from "./icons";
 import { get, useStore } from "./store";
 
@@ -61,7 +61,7 @@ export function Thread({ item, all }: { item: Item; all: Whole | null }) {
           <p className="nx-say__who"><b>Nexus</b> why this is here</p>
           <p>{item.why}</p>
           {path.length > 0 && <Path ids={path} />}
-          <div className="nx-asks">{ASK.map((q) => <button key={q} type="button" disabled={!!asking || get().away} onClick={() => void send(q)}>{q}</button>)}</div>
+          {!guest && <div className="nx-asks">{ASK.map((q) => <button key={q} type="button" disabled={!!asking || get().away} onClick={() => void send(q)}>{q}</button>)}</div>}
         </div>
       </article>
       {notes.map((r) => (
@@ -81,10 +81,10 @@ export function Thread({ item, all }: { item: Item; all: Whole | null }) {
         </>
       )}
       {look && <LookFor about={look} />}
-      <form className="nx-write" onSubmit={(e) => { e.preventDefault(); void note(); }}>
+      {!guest && <form className="nx-write" onSubmit={(e) => { e.preventDefault(); void note(); }}>
         <Textarea autoResize rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note, or ask Nexus" aria-label="Write a note, or ask Nexus" />
         {text.trim() && <div><Button size="sm" variant="secondary" type="submit" disabled={!open}>Keep as a note</Button><Button size="sm" variant="primary" type="button" loading={!!asking} onClick={() => void send(text.trim())}>Ask Nexus</Button></div>}
-      </form>
+      </form>}
       {said.length > 0 && <h3 className="nx-thread__from">Saved from {item.site}</h3>}
       {said.map((c, k) => (
         <article key={k} className="nx-say">
@@ -100,6 +100,7 @@ export function Thread({ item, all }: { item: Item; all: Whole | null }) {
 export function LookFor({ about }: { about: string }) {
   const [state, setState] = useState<"" | "busy" | "done">("");
   const { toast } = useToast();
+  if (guest) return null;
   if (state === "done") return <p className="nx-look"><I.Check size={18} />It looks for {about} tonight. You can stop it under Talk.</p>;
   return (
     <p className="nx-look"><Button size="sm" variant="secondary" loading={state === "busy"} startIcon={<I.Search size={16} />} onClick={() => {

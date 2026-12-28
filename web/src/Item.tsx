@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { By } from "./Post";
 import { Len, Meta, MoreMenu, SaveButton, Tag, Votes, isSound, open, playable } from "./bits";
 import { type Whole, whole } from "./ask";
-import { type Item, byId, topicOf } from "./data";
+import { type Item, byId, guest, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
 import { decide, get, play, see, set, skipSong, toggle, useStore, vote } from "./store";
@@ -86,7 +86,7 @@ function Zoomable({ item }: { item: Item }) {
 function Trial({ item }: { item: Item }) {
   const t = topicOf(item.topic);
   const kept = useStore((s) => s.kept[t.id]);
-  if (item.slot !== "new" || item.fresh !== "topic") return null;
+  if (guest || item.slot !== "new" || item.fresh !== "topic") return null;
   return (
     <div className="nx-trial">
       <p>{kept === "keep" ? `${t.name} stays in your feed for a week, then it's up to what you open.` : kept === "later" ? `${t.name} rests for 30 days.` : `${t.name} is new here. Keep it?`}</p>
@@ -145,7 +145,7 @@ export function ItemPage({ id }: { id: string }) {
         <div className="nx-item__bar">
           {item.lib ? <a className="nx-src" href={`#/work/${item.lib.work}`}><span className="nx-mark nx-mark--own"><I.Library size={20} /></span><span><b>Your library</b><small>your own copy</small></span></a> : (
             <><a className="nx-src" href={`#/t/${t.id}`}><img src={t.img} alt="" /><span><b>{t.name}</b><small>topic</small></span></a>
-              <Button size="sm" variant={followed ? "secondary" : "primary"} onClick={() => toggle("followed", t.id)}>{followed ? "Following" : "Follow"}</Button></>
+              {!guest && <Button size="sm" variant={followed ? "secondary" : "primary"} onClick={() => toggle("followed", t.id)}>{followed ? "Following" : "Follow"}</Button>}</>
           )}
           <span className="nx-item__acts"><Votes item={item} /><SaveButton item={item} text /><MoreMenu item={item} /></span>
         </div>

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -89,10 +90,9 @@ func num(r *http.Request, k string, or int) int {
 
 const policy = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob: https:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://archive.org; script-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
-// Handler is everything the hub serves. app holds the built web app, tools is the MCP endpoint.
-func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	on := func(pattern string, f func(http.ResponseWriter, *http.Request) error) {
+// onto adds routes that answer with an error in one shape, whatever went wrong.
+func (h *Hub) onto(mux *http.ServeMux) route2 {
+	return func(pattern string, f func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			err := f(w, r)
 			if err == nil {
@@ -131,11 +131,19 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": text})
 		})
 	}
+}
+
+// Handler is everything the hub serves. app holds the built web app, tools is the MCP endpoint.
+func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	on := h.onto(mux)
 	h.feedRoutes(on)
 	h.mapRoutes(on)
+	h.doorRoutes(on)
 	h.vaultRoutes(on)
 	h.boardRoutes(on)
 	h.libraryRoutes(on)
+	h.pictureRoutes(on)
 	h.fileRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
@@ -181,6 +189,17 @@ func (h *Hub) app(files fs.FS) http.HandlerFunc {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+		if h.Guest && name == "index.html" {
+			// The app reads this and leaves out everything a visitor can't do.
+			b, err := fs.ReadFile(files, name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(bytes.Replace(b, []byte("<html "), []byte("<html data-guest "), 1))
+			return
+		}
 		http.ServeFileFS(w, r, files, name)
 	}
 }
@@ -222,18 +241,25 @@ func (h *Hub) topicViews(ctx context.Context) ([]topicView, error) {
 		if v.Sources == nil {
 			v.Sources = []string{}
 		}
-		_ = h.DB.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE topic = ? AND `+ready, t.ID).Scan(&v.Count)
+		_ = h.DB.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE fit = 1 AND topic = ? AND `+ready, t.ID).Scan(&v.Count)
 		if v.Count == 0 {
 			continue
 		}
 		if t.Slot == "new" {
 			v.Trial = "New here."
 			if t.Because != "" {
-				v.Trial = "New, " + t.Because + "."
+				v.Trial = "New, " + strings.TrimSuffix(t.Because, ".") + "."
+			}
+		}
+		if h.Guest {
+			// What led here is about the owner.
+			v.Because = ""
+			if v.Trial != "" {
+				v.Trial = "Being tried out."
 			}
 		}
 		var id string
-		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM items WHERE topic = ? AND img_state = 'ok' AND w >= 300 ORDER BY kept DESC, date DESC LIMIT 1`, t.ID).Scan(&id)
+		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM items WHERE fit = 1 AND topic = ? AND img_state = 'ok' AND w >= 300 ORDER BY kept DESC, date DESC LIMIT 1`, t.ID).Scan(&id)
 		v.Img = "/icons/blank.svg"
 		if id != "" {
 			v.Img = "/img/" + id + ".jpg"
@@ -246,23 +272,26 @@ func (h *Hub) topicViews(ctx context.Context) ([]topicView, error) {
 func (h *Hub) feedRoutes(on route2) {
 	on("GET /api/boot", func(w http.ResponseWriter, r *http.Request) error {
 		ctx := r.Context()
-		ts, err := h.topicViews(ctx)
+		ts, err := kept(h, "topics", func() ([]topicView, error) { return h.topicViews(ctx) })
 		if err != nil {
 			return err
 		}
 		m, _ := h.Marks(ctx)
+		if h.Guest {
+			m = Marks{Votes: map[string]string{}, Kept: map[string]string{}, Saved: []string{}, Seen: []string{}, Muted: []string{}, Followed: []string{}}
+		}
 		if len(m.Seen) > 300 {
 			m.Seen = m.Seen[:300]
 		}
-		news, err := h.Headlines(ctx, 6)
+		news, err := kept(h, "news", func() ([]View, error) { return h.Headlines(ctx, 6) })
 		if err != nil {
 			return err
 		}
-		songs, err := h.Songs(ctx, 40)
+		songs, err := kept(h, "songs", func() ([]View, error) { return h.Songs(ctx, 40) })
 		if err != nil {
 			return err
 		}
-		stations, err := h.list(ctx, `WHERE kind = 'radio' ORDER BY title`)
+		stations, err := h.stations(ctx)
 		if err != nil {
 			return err
 		}
@@ -271,8 +300,8 @@ func (h *Hub) feedRoutes(on route2) {
 			return err
 		}
 		nodes, links := h.Graph.Size()
-		return reply(w, map[string]any{"topics": ts, "marks": m, "headlines": news, "mix": songs, "stations": stations, "feed": map[string]any{"name": feed, "items": items}, "vault": h.Lock(),
-			"claude": h.Asker != nil && h.Asker.Ready(ctx), "map": map[string]int{"nodes": nodes, "links": links}, "at": time.Now().UTC().Format(time.RFC3339)})
+		return reply(w, map[string]any{"topics": ts, "marks": m, "headlines": news, "mix": songs, "stations": stations, "feed": map[string]any{"name": feed, "items": items}, "vault": h.lockSeen(),
+			"claude": h.Asker != nil && h.Asker.Ready(ctx), "guest": h.Guest, "map": map[string]int{"nodes": nodes, "links": links}, "at": time.Now().UTC().Format(time.RFC3339)})
 	})
 	on("GET /api/feed", func(w http.ResponseWriter, r *http.Request) error {
 		name, items, err := h.Page(r.Context(), r.URL.Query().Get("name"), num(r, "at", 0), min(max(num(r, "n", 20), 1), 50))
@@ -767,7 +796,7 @@ func (h *Hub) AddLink(ctx context.Context, raw, topic string) (View, error) {
 		return View{}, failure{http.StatusBadGateway, "That page has no title, so there's nothing to show."}
 	}
 	if topic == "" {
-		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM topics ORDER BY slot <> 'like', place LIMIT 1`).Scan(&topic)
+		_ = h.DB.QueryRowContext(ctx, `SELECT id FROM topics WHERE weight > 0 ORDER BY slot <> 'like', place LIMIT 1`).Scan(&topic)
 		if l, err := h.words(ctx, i.Title, "", 1); err == nil && len(l) == 1 {
 			topic = l[0].Topic
 		}
@@ -786,7 +815,7 @@ func (h *Hub) AddLink(ctx context.Context, raw, topic string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if _, err := h.DB.ExecContext(ctx, `UPDATE items SET read_state = CASE kind WHEN 'article' THEN 'read' ELSE read_state END, kept = 1 WHERE id = ?`, i.ID); err != nil {
+	if _, err := h.DB.ExecContext(ctx, `UPDATE items SET read_state = CASE kind WHEN 'article' THEN 'read' ELSE read_state END, kept = 1, mine = 1, fit = 1, refused = '' WHERE id = ?`, i.ID); err != nil {
 		return View{}, err
 	}
 	ts, err := h.topics(ctx)
@@ -856,6 +885,9 @@ func (h *Hub) mapRoutes(on route2) {
 		}
 		slices.SortFunc(own, func(a, b View) int { return strings.Compare(a.Title, b.Title) })
 		out["own"] = own[:min(len(own), 12)]
+		if h.Guest {
+			return reply(w, out)
+		}
 		if hits, err := h.Lib.Find(q, "", false, 8); err == nil {
 			out["files"] = hits
 		} else if errors.Is(err, vault.ErrLocked) {
@@ -886,7 +918,7 @@ func (h *Hub) dressed(ctx context.Context, l []graph.Node) []nodeView {
 			v.Slot = t.Slot
 		}
 		var id, state string
-		err := h.DB.QueryRowContext(ctx, `SELECT i.id, i.img_state FROM items i JOIN mentions m ON m.item = i.id WHERE m.node = ? AND i.img_state = 'ok' ORDER BY i.kept DESC, i.topic = ? DESC, i.date DESC LIMIT 1`, n.ID, n.Topic).Scan(&id, &state)
+		err := h.DB.QueryRowContext(ctx, `SELECT i.id, i.img_state FROM items i JOIN mentions m ON m.item = i.id WHERE m.node = ? AND i.fit = 1 AND i.img_state = 'ok' ORDER BY i.kept DESC, i.topic = ? DESC, i.date DESC LIMIT 1`, n.ID, n.Topic).Scan(&id, &state)
 		if err == nil {
 			v.Item = id
 			if n.Topic != "" {
@@ -1167,26 +1199,40 @@ func (h *Hub) libraryRoutes(on route2) {
 // Only these may be shown inside the browser. Anything else is downloaded, so an uploaded page can't run.
 var inline = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "heic": "image/heic", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "opus": "audio/ogg", "wav": "audio/wav", "mp4": "video/mp4", "mov": "video/mp4", "webm": "video/webm", "txt": "text/plain; charset=utf-8"}
 
-func (h *Hub) fileRoutes(on route2) {
-	from := func(dir string) func(http.ResponseWriter, *http.Request) error {
-		return func(w http.ResponseWriter, r *http.Request) error {
-			name := r.PathValue("file")
-			if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
-				return os.ErrNotExist
-			}
-			p := filepath.Join(dir, name)
-			if _, err := os.Stat(p); err != nil {
-				return os.ErrNotExist
-			}
-			w.Header().Set("Cache-Control", "private, max-age=2592000")
-			if strings.HasSuffix(name, ".vtt") {
-				w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
-			}
-			http.ServeFile(w, r, p)
-			return nil
+// from serves the files of one folder by name.
+func from(dir string) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		name := r.PathValue("file")
+		if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+			return os.ErrNotExist
 		}
+		p := filepath.Join(dir, name)
+		if _, err := os.Stat(p); err != nil {
+			return os.ErrNotExist
+		}
+		w.Header().Set("Cache-Control", "private, max-age=2592000")
+		if strings.HasSuffix(name, ".vtt") {
+			w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+		}
+		http.ServeFile(w, r, p)
+		return nil
 	}
-	on("GET /img/{file}", from(h.Pics))
+}
+
+func (h *Hub) pictureRoutes(on route2) {
+	serve := from(h.Pics)
+	on("GET /img/{file}", func(w http.ResponseWriter, r *http.Request) error {
+		// The name comes from the address of the item, so for a visitor the item has to be one they can see.
+		if name := r.PathValue("file"); h.Guest && !strings.HasPrefix(name, "av-") {
+			if _, err := h.DB.Item(r.Context(), strings.TrimSuffix(name, ".jpg")); err != nil {
+				return err
+			}
+		}
+		return serve(w, r)
+	})
+}
+
+func (h *Hub) fileRoutes(on route2) {
 	on("GET /art/{file}", from(filepath.Join(h.Lib.Dir, "art")))
 	on("GET /media/{part}", func(w http.ResponseWriter, r *http.Request) error {
 		p, mime, err := h.Lib.Playable(r.Context(), r.PathValue("part"))

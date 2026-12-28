@@ -134,7 +134,8 @@ func (p *Pages) read(ctx context.Context, i store.Item) {
 	if err != nil || len(text) < 400 {
 		state, text = "short", i.Body
 	}
-	if by == "" || i.By != i.Site {
+	// Pages put all kinds of things where the name of the writer should be.
+	if by = strings.TrimPrefix(by, "Text by "); by == "" || i.By != i.Site || strings.ContainsAny(by, "0123456789|/@") {
 		by = i.By
 	}
 	if img == "" || strings.Contains(i.Img, "ichef.bbci") {
@@ -146,6 +147,13 @@ func (p *Pages) read(ctx context.Context, i store.Item) {
 	}
 	if _, err := p.DB.ExecContext(ctx, `UPDATE items SET read_state = ?, body = ?, by = ?, img = ?, lede = ? WHERE id = ?`, state, Cut(text, 60000), by, img, lede, i.ID); err != nil {
 		p.Log.Warn("couldn't store an article", "err", err)
+		return
+	}
+	// A page with next to nothing on it doesn't come in.
+	if state == "short" && i.Source.Valid {
+		if err := p.DB.Judge(ctx, i.Source.Int64); err != nil {
+			p.Log.Warn("couldn't judge an article", "err", err)
+		}
 	}
 }
 

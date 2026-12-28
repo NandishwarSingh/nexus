@@ -26,6 +26,8 @@ type Thing struct {
 	Views, Likes                  int64
 	// Own is one of the owner's films, episodes or songs.
 	Own bool
+	// Weight is how much of its topic was asked for, 0 counts as 1.
+	Weight float64
 }
 
 // Taste is what's known about the owner. It is empty while the vault is locked.
@@ -43,7 +45,7 @@ func weight(m map[string]float64, k string) float64 {
 	return 1
 }
 
-// Score says how good an item is within its slot. Newer is better, and it halves
+// Score says how good an item is within its topic. Newer is better, and it halves
 // after a few days for news and posts, after weeks for films, songs and long reads.
 func Score(t Thing, taste Taste, now time.Time, r *rand.Rand) float64 {
 	half := map[string]float64{"post": 2, "article": 6, "podcast": 9, "video": 12, "song": 60, "film": 90, "episode": 90, "picture": 20, "comic": 20}[t.Kind]
@@ -55,7 +57,7 @@ func Score(t Thing, taste Taste, now time.Time, r *rand.Rand) float64 {
 	if t.Own {
 		s = 0.7
 	}
-	s *= weight(taste.Topic, t.Topic) * weight(taste.Source, t.Source) * weight(taste.Kind, t.Kind)
+	s *= weight(taste.Source, t.Source) * weight(taste.Kind, t.Kind)
 	if n := max(t.Views/50, t.Likes); n > 0 {
 		s *= 1 + math.Log10(1+float64(n))/16
 	}
@@ -73,79 +75,121 @@ func group(kind string) string {
 	return kind
 }
 
+// share is what part of a slot's places each topic should get: what was asked for, times what was learned since.
+func share(by map[string][]scored, taste Taste) map[string]float64 {
+	out, sum := map[string]float64{}, 0.0
+	for topic, l := range by {
+		w := 1.0
+		for _, t := range l {
+			if t.Weight > 0 {
+				w = t.Weight
+			}
+		}
+		out[topic] = w * weight(taste.Topic, topic)
+		sum += out[topic]
+	}
+	for topic := range out {
+		out[topic] /= sum
+	}
+	return out
+}
+
+type scored struct {
+	Thing
+	s float64
+}
+
+// near is how many of a topic's best are looked at for one place.
+const near = 40
+
 // Mix picks n things. A slot that runs dry leaves its place empty: fewer cards, never more of something else.
 func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	r := rand.New(rand.NewPCG(seed, 7))
-	type scored struct {
-		Thing
-		s float64
-	}
-	by := map[string][]scored{}
+	by := map[string]map[string][]scored{}
 	for _, t := range pool {
-		by[t.Slot] = append(by[t.Slot], scored{t, Score(t, taste, now, r)})
+		if by[t.Slot] == nil {
+			by[t.Slot] = map[string][]scored{}
+		}
+		by[t.Slot][t.Topic] = append(by[t.Slot][t.Topic], scored{t, Score(t, taste, now, r)})
 	}
-	for _, l := range by {
-		slices.SortFunc(l, func(a, b scored) int {
-			if a.s != b.s {
-				if a.s > b.s {
-					return -1
+	shares, behind, order := map[string]map[string]float64{}, map[string]map[string]float64{}, map[string][]string{}
+	for slot, topics := range by {
+		shares[slot], behind[slot] = share(topics, taste), map[string]float64{}
+		for topic, l := range topics {
+			slices.SortFunc(l, func(a, b scored) int {
+				if a.s != b.s {
+					if a.s > b.s {
+						return -1
+					}
+					return 1
 				}
-				return 1
-			}
-			return strings.Compare(a.ID, b.ID)
-		})
+				return strings.Compare(a.ID, b.ID)
+			})
+			order[slot] = append(order[slot], topic)
+		}
+		slices.Sort(order[slot])
+		for _, topic := range order[slot] {
+			// Everyone starts somewhere else, so what comes up only sometimes isn't always last.
+			behind[slot][topic] = r.Float64() - 0.5
+		}
 	}
 	var out []Thing
-	topics, sources, kinds := map[string]int{}, map[string]int{}, map[string]int{}
+	sources, kinds := map[string]int{}, map[string]int{}
 	lastNew := ""
 	own := 0
 	for k := range n {
 		if k%10 == 0 {
 			own = 0
-			clear(topics)
 			clear(sources)
 			clear(kinds)
 		}
 		slot := Pattern[k%10]
-		list := by[slot]
-		best, at := -1.0, -1
-		for i, t := range list[:min(len(list), 120)] {
-			s := t.s
-			if len(out) > 0 {
-				p := out[len(out)-1]
-				if t.Own && p.Own {
+		best, from, at := -1.0, "", -1
+		for _, topic := range order[slot] {
+			list := by[slot][topic]
+			// Two new things in a row never come from the same field.
+			if slot == New && topic == lastNew && slices.ContainsFunc(order[slot], func(x string) bool { return x != lastNew && len(by[slot][x]) > 0 }) {
+				continue
+			}
+			// The further a topic is behind its share, the harder it pulls.
+			pull := math.Exp(2 * (behind[slot][topic] + shares[slot][topic]))
+			for i, t := range list[:min(len(list), near)] {
+				s := t.s * pull
+				if len(out) > 0 {
+					p := out[len(out)-1]
+					if t.Own && p.Own {
+						continue
+					}
+					if p.Topic == t.Topic {
+						s *= 0.25
+					}
+					if group(p.Kind) == group(t.Kind) {
+						s *= 0.35
+					}
+				}
+				if t.Own && own == 2 {
 					continue
 				}
-				if p.Topic == t.Topic {
-					s *= 0.25
+				s *= math.Pow(0.5, float64(sources[t.Source])) * math.Pow(0.72, float64(kinds[group(t.Kind)]))
+				// Own things get a fair chance at two of the four liked places.
+				if t.Own && own < 2 && slot == Like {
+					s *= 1.6
 				}
-				if group(p.Kind) == group(t.Kind) {
-					s *= 0.35
+				if s > best {
+					best, from, at = s, topic, i
 				}
-			}
-			if t.Own && own == 2 {
-				continue
-			}
-			// Two new things in a row never come from the same field.
-			if slot == New && t.Topic == lastNew && more(list, func(x scored) bool { return x.Topic != lastNew }) {
-				continue
-			}
-			s *= math.Pow(0.55, float64(topics[t.Topic])) * math.Pow(0.5, float64(sources[t.Source])) * math.Pow(0.72, float64(kinds[group(t.Kind)]))
-			// Own things get a fair chance at two of the four liked places.
-			if t.Own && own < 2 && slot == Like {
-				s *= 1.6
-			}
-			if s > best {
-				best, at = s, i
 			}
 		}
 		if at < 0 {
 			continue
 		}
-		t := list[at].Thing
-		by[slot] = slices.Delete(slices.Clone(list), at, at+1)
+		t := by[slot][from][at].Thing
+		by[slot][from] = slices.Delete(by[slot][from], at, at+1)
+		for topic, x := range shares[slot] {
+			behind[slot][topic] += x
+		}
+		behind[slot][from]--
 		out = append(out, t)
-		topics[t.Topic]++
 		sources[t.Source]++
 		kinds[group(t.Kind)]++
 		if t.Own {
@@ -157,5 +201,3 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	}
 	return out
 }
-
-func more[T any](l []T, ok func(T) bool) bool { return slices.ContainsFunc(l, ok) }

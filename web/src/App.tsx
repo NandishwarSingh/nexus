@@ -1,13 +1,13 @@
 import { Button, IconButton, useTheme, useToast } from "hosanna-ui";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { topics } from "./data";
+import { guest, topics } from "./data";
 import { Ghosts, HomePage } from "./Home";
 import * as I from "./icons";
 import { ItemPage } from "./Item";
 import { FilePage, LibraryPage, WorkPage } from "./Library";
 import { LockPage } from "./Lock";
 import { MapPage } from "./Map";
-import { AddDialog, ClaudePage, SearchPage, StatusPage, TalkPage, YouPage } from "./Pages";
+import { AddDialog, ClaudePage, DoorPage, SearchPage, StatusPage, TalkPage, YouPage } from "./Pages";
 import { go, useRoute } from "./route";
 import { Stage } from "./Stage";
 import { back, load, onSay, useStore } from "./store";
@@ -15,13 +15,15 @@ import { TopicPage } from "./Topic";
 import { UploadChip, UploadPage } from "./Upload";
 
 const MAIN = [["home", "/", "Home", I.Home], ["map", "/map", "Map", I.MapIcon], ["library", "/library", "Library", I.Library], ["talk", "/talk", "Talk", I.Talk]] as const;
+const VISIT = [MAIN[0], MAIN[1]], OPEN = ["home", "item", "t", "map", "search"];
 const YOURS = [["you/history", "/you/history", "History", I.Clock], ["you/saved", "/you/saved", "Saved", I.Bookmark], ["claude", "/claude", "Claude", I.User], ["status", "/status", "Home lab", I.Pulse]] as const;
 
 const places = new Map<string, number>();
 
 export function App() {
-  const { page, id, query } = useRoute();
-  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "file" || page === "upload" ? "library" : page;
+  const { page: asked, id, query } = useRoute();
+  const page = guest && !OPEN.includes(asked) ? "home" : asked;
+  const here = page === "you" ? `you/${id || "history"}` : page === "work" || page === "file" || page === "upload" ? "library" : page === "door" ? "status" : page;
   const key = `${page}/${id}?${query}`;
   const [wide, setWide] = useState(() => innerWidth >= 1400);
   const [adding, setAdding] = useState(false);
@@ -62,22 +64,22 @@ export function App() {
           <I.Search size={19} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything" aria-label="Search everything" />
         </form>
         <span className="nx-top__end">
-          <UploadChip />
+          {!guest && <UploadChip />}
           <span className="nx-top__find"><IconButton variant="ghost" label="Search" tooltip={false} icon={<I.Search />} onClick={() => go("/search")} /></span>
           {vault.password && <IconButton variant="ghost" label={vault.open ? "Open, tap to lock" : "Locked"} tooltip={false} icon={vault.open ? <I.Unlock /> : <I.Lock />} onClick={() => go("/lock")} />}
-          <span className="nx-top__add"><IconButton variant="ghost" label="Add something" icon={<I.Plus />} onClick={() => setAdding(true)} /></span>
+          {!guest && <span className="nx-top__add"><IconButton variant="ghost" label="Add something" icon={<I.Plus />} onClick={() => setAdding(true)} /></span>}
           <span className="nx-top__theme"><IconButton variant="ghost" label={resolvedTheme === "dark" ? "Light theme" : "Dark theme"} tooltip={false} icon={resolvedTheme === "dark" ? <I.Sun /> : <I.Moon />} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} /></span>
         </span>
       </header>
       <nav className="nx-side" aria-label="Main">
-        <div>{MAIN.map(link)}</div>
-        <div>{YOURS.map(link)}</div>
+        <div>{(guest ? VISIT : MAIN).map(link)}</div>
+        {!guest && <div>{YOURS.map(link)}</div>}
         <div className="nx-side__topics"><h2>Topics</h2>
           {topics.map((t) => <a key={t.id} href={`#/t/${t.id}`} aria-current={phase === "ready" && page === "t" && id === t.id ? "page" : undefined} data-muted={muted.includes(t.id) || undefined}><img src={t.img} alt="" /><span>{t.name}</span>{t.trial && <small>new</small>}</a>)}</div>
       </nav>
       <div className="nx-main">
         {phase === "loading" && !["lock", "status"].includes(page) && <main className="nx-home"><div className="nx-chips" /><div className="nx-feed"><Ghosts /></div></main>}
-        {phase === "failed" && page !== "lock" && <main className="nx-page nx-locked"><I.Pulse size={34} /><h1>The home lab isn't answering</h1><p>{problem}</p><Button variant="primary" onClick={() => void load()}>Try again</Button></main>}
+        {phase === "failed" && page !== "lock" && <main className="nx-page nx-locked"><I.Pulse size={34} /><h1>{guest ? "It isn't answering" : "The home lab isn't answering"}</h1><p>{problem}</p><Button variant="primary" onClick={() => void load()}>Try again</Button></main>}
         {phase === "ready" && page === "home" && <HomePage />}
         {phase === "ready" && page === "item" && <ItemPage key={id} id={id} />}
         {page === "t" && <TopicPage key={id} id={id} />}
@@ -90,14 +92,15 @@ export function App() {
         {phase === "ready" && page === "upload" && <UploadPage />}
         {phase === "ready" && page === "claude" && <ClaudePage />}
         {page === "status" && <StatusPage />}
+        {phase === "ready" && page === "door" && <DoorPage />}
         {page === "lock" && <LockPage />}
         {phase === "ready" && page === "search" && <SearchPage q={query.get("q") ?? ""} />}
       </div>
       <Stage />
       <nav className="nx-bottom" aria-label="Main">
-        {MAIN.map(link)}<a href="#/you/history" aria-current={["you", "claude", "status", "lock"].includes(page) ? "page" : undefined}><I.User strong={page === "you"} /><span>You</span></a>
+        {guest ? [...VISIT, ["search", "/search", "Search", I.Search] as const].map(link) : <>{MAIN.map(link)}<a href="#/you/history" aria-current={["you", "claude", "status", "door", "lock"].includes(page) ? "page" : undefined}><I.User strong={page === "you"} /><span>You</span></a></>}
       </nav>
-      <AddDialog open={adding} onOpenChange={setAdding} />
+      {!guest && <AddDialog open={adding} onOpenChange={setAdding} />}
     </div>
   );
 }

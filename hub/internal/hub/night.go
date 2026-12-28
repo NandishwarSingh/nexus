@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,7 +42,7 @@ func (h *Hub) Run(ctx context.Context) {
 		} else if n > 0 {
 			h.Log.Info("map: tied new things", "n", n)
 		}
-		h.importInterests(ctx)
+		h.ReadNew(ctx)
 		now := time.Now()
 		// The nightly work starts when the internet is back, and catches up later if the machine was off.
 		if last := h.DB.Meta(ctx, "night"); last != now.Format(time.DateOnly) && now.Hour()*60+now.Minute() >= 3*60+40 && Online(ctx) {
@@ -143,7 +143,7 @@ func (h *Hub) SourcesFor(ctx context.Context, label string) (out []store.Source,
 			out = append(out, store.Source{Kind: "bluesky", URL: "bluesky:" + x, Title: label + " on Bluesky"})
 		}
 	}
-	out = append(out, store.Source{Kind: "feed", URL: "https://www.bing.com/news/search?format=rss&mkt=en-IN&q=" + url.QueryEscape(`"`+label+`"`), Title: "News about " + label})
+	out = append(out, store.Source{Kind: "feed", URL: "https://www.bing.com/news/search?format=rss&mkt=en-IN&q=" + url.QueryEscape(`"`+label+`"`), Title: "News about " + label, Must: regexp.QuoteMeta(label)})
 	return out, about, nil
 }
 
@@ -164,7 +164,7 @@ func (h *Hub) start(ctx context.Context, label, node, because string) (string, i
 		return "", 0, err
 	}
 	for _, s := range src {
-		r, err := h.DB.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, every, found_by, trial_until) VALUES (?, ?, ?, ?, ?, 'nexus', ?) ON CONFLICT DO NOTHING`, s.Kind, s.URL, s.Title, id, cmp.Or(store.Every[s.Kind], 14400), now.Add(14*24*time.Hour).Unix())
+		r, err := h.DB.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, every, found_by, trial_until, must) VALUES (?, ?, ?, ?, ?, 'nexus', ?, ?) ON CONFLICT DO NOTHING`, s.Kind, s.URL, s.Title, id, cmp.Or(store.Every[s.Kind], 14400), now.Add(14*24*time.Hour).Unix(), s.Must)
 		if err != nil {
 			return "", 0, err
 		}
@@ -187,12 +187,12 @@ func (h *Hub) start(ctx context.Context, label, node, because string) (string, i
 	return id, n, nil
 }
 
-const onTrial = 5 // new topics at the same time
+const onTrial = 3 // topics of its own at the same time
 
 // tryNew picks something close to what's liked but not followed yet, and gives it a week.
 func (h *Hub) tryNew(ctx context.Context) error {
 	var now int
-	if err := h.DB.QueryRowContext(ctx, `SELECT count(*) FROM topics WHERE slot = 'new'`).Scan(&now); err != nil || now >= onTrial {
+	if err := h.DB.QueryRowContext(ctx, `SELECT count(*) FROM topics WHERE slot = 'new' AND id LIKE 't-%'`).Scan(&now); err != nil || now >= onTrial {
 		return err
 	}
 	ts, err := h.topics(ctx)
@@ -202,8 +202,8 @@ func (h *Hub) tryNew(ctx context.Context) error {
 	taste := h.taste(ctx)
 	start := map[string]float64{}
 	for _, t := range ts {
-		if t.Node != "" && t.Slot == "like" {
-			start[t.Node] = cmp.Or(taste.Topic[t.ID], 1)
+		if t.Node != "" && t.Slot == "like" && t.Weight > 0 {
+			start[t.Node] = t.Weight * cmp.Or(taste.Topic[t.ID], 1)
 		}
 	}
 	tried := 0
@@ -469,12 +469,21 @@ type Status struct {
 	Online   bool             `json:"online"`
 	Blocker  *Blocker         `json:"blocker,omitempty"`
 	Pictures int              `json:"pictures"`
+	Share    string           `json:"share,omitempty"`
+	Guests   bool             `json:"guests"`
+	Refused  int              `json:"refused"`
 }
 
 func (h *Hub) Status(ctx context.Context) Status {
 	s := Status{Free: h.Lib.Free(), Night: h.DB.Meta(ctx, "night"), Vault: h.Lock(), Claude: h.Asker != nil && h.Asker.Ready(ctx), Online: Online(ctx), Failing: []map[string]any{}, Events: []map[string]any{}, Blocker: blocker(ctx)}
 	s.Nodes, s.Links = h.Graph.Size()
-	_ = h.DB.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(img_state = 'ok'), 0) FROM items`).Scan(&s.Items, &s.Pictures)
+	s.Share, s.Guests = h.Share, h.DB.Meta(ctx, "guests") != "off"
+	if _, why, _, _, err := h.DB.TurnedAway(ctx, 0); err == nil {
+		for _, n := range why {
+			s.Refused += n
+		}
+	}
+	_ = h.DB.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(img_state = 'ok'), 0) FROM items WHERE fit = 1`).Scan(&s.Items, &s.Pictures)
 	_ = h.DB.QueryRowContext(ctx, `SELECT count(*) FROM sources WHERE off = 0`).Scan(&s.Sources)
 	_ = h.DB.QueryRowContext(ctx, `SELECT coalesce(sum(size), 0) FROM files`).Scan(&s.Library)
 	if l, err := filepath.Glob(filepath.Join(h.Backup, "nexus-*.db")); err == nil {
@@ -496,43 +505,4 @@ func (h *Hub) Status(ctx context.Context) Status {
 		}
 	}
 	return s
-}
-
-/* ------------------------------------------------------------------ interests -- */
-
-// importInterests takes in what the owner watched before, once, and removes the open file.
-func (h *Hub) importInterests(ctx context.Context) {
-	p := filepath.Join(filepath.Dir(h.Backup), "import", "interests.json")
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return
-	}
-	var l []struct {
-		Name, Kind, Topic string
-		N                 int
-	}
-	if err := json.Unmarshal(b, &l); err != nil {
-		h.Log.Warn("interests can't be read", "err", err)
-		return
-	}
-	err = h.Vault.With(func(db *sql.DB) error {
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		for _, x := range l {
-			if _, err := tx.Exec(`INSERT INTO interests (name, kind, n, last, topic) VALUES (?, ?, ?, unixepoch(), ?) ON CONFLICT (kind, name) DO UPDATE SET n = excluded.n, topic = excluded.topic`, x.Name, x.Kind, x.N, x.Topic); err != nil {
-				return err
-			}
-		}
-		return tx.Commit()
-	})
-	if err != nil {
-		return
-	}
-	if err := os.Remove(p); err != nil {
-		h.Log.Warn("the open interests file is still there", "err", err)
-	}
-	h.Log.Info("took in interests", "n", len(l))
 }

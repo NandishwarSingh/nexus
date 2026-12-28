@@ -1,6 +1,6 @@
 import { IconButton, Menu, MenuItem, MenuSeparator, useToast } from "hosanna-ui";
 import { type ReactNode } from "react";
-import { type Item, ago, byId, kindName, short, topicOf } from "./data";
+import { type Item, ago, byId, guest, kindName, short, topicOf } from "./data";
 import * as I from "./icons";
 import { go } from "./route";
 import { quiet } from "./lib";
@@ -30,6 +30,7 @@ export function useVote(id: string) {
 
 export function Votes({ item, column }: { item: Item; column?: boolean }) {
   const [v, cast] = useVote(item.id);
+  if (guest) return item.likes ? <span className="nx-act nx-act--still" title="Likes where it came from"><I.Up size={19} /><span>{short(item.likes)}</span></span> : null;
   return (
     <div className="nx-votes" data-column={column || undefined} data-vote={v}>
       <button type="button" aria-label="Like" aria-pressed={v === "up"} onClick={() => cast("up")}><I.Up size={20} filled={v === "up"} /></button>
@@ -46,6 +47,7 @@ export function SaveButton({ item, text }: { item: Item; text?: boolean }) {
     toggle("saved", item.id);
     if (!saved) toast({ title: "Saved", description: "Saved things stay until you remove them.", action: { label: "Undo", onClick: () => toggle("saved", item.id) } });
   };
+  if (guest) return null;
   return (
     <button type="button" className="nx-act" aria-pressed={saved} aria-label={saved ? "Saved" : "Save"} onClick={flip}>
       <I.Bookmark size={20} filled={saved} />{text && <span>{saved ? "Saved" : "Save"}</span>}
@@ -66,8 +68,8 @@ export function MoreMenu({ item }: { item: Item }) {
           <MenuSeparator />
           <MenuItem icon={<I.Minus size={18} />} onSelect={() => { void quiet(own.work, true); toast({ title: "Kept out of the feed", description: "It stays in your library.", action: { label: "Undo", onClick: () => void quiet(own.work, false) } }); }}>Keep out of the feed</MenuItem>
         </>
-      ) : <><MenuItem icon={<I.Out size={18} />} onSelect={() => window.open(item.url, "_blank", "noreferrer")}>Open on {item.site}</MenuItem><MenuSeparator /></>}
-      {!own && <MenuItem icon={<I.Minus size={18} />} onSelect={() => { toggle("muted", t.id); toast({ title: `${t.name} muted`, description: "Nothing from it until you turn it back on.", action: { label: "Undo", onClick: () => toggle("muted", t.id) } }); }}>Mute {t.name}</MenuItem>}
+      ) : <><MenuItem icon={<I.Out size={18} />} onSelect={() => window.open(item.url, "_blank", "noreferrer")}>Open on {item.site}</MenuItem>{!guest && <MenuSeparator />}</>}
+      {!own && !guest && <MenuItem icon={<I.Minus size={18} />} onSelect={() => { toggle("muted", t.id); toast({ title: `${t.name} muted`, description: "Nothing from it until you turn it back on.", action: { label: "Undo", onClick: () => toggle("muted", t.id) } }); }}>Mute {t.name}</MenuItem>}
     </Menu>
   );
 }

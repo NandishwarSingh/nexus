@@ -9,8 +9,11 @@ import (
 	"time"
 )
 
-// Seed is the owner's own file: what to follow and where the map starts. The hub reads it at every start.
+// Seed is the owner's own file: what to follow and where the map starts. The hub reads it at every start,
+// and what is no longer in it is no longer shown.
 type Seed struct {
+	// Never holds for every source: what the owner doesn't want to see anywhere.
+	Never  string `json:"never"`
 	Topics []struct {
 		Topic
 		Sources []struct {
@@ -20,6 +23,8 @@ type Seed struct {
 			Img           string `json:"img"`
 			Every         int64  `json:"every"`
 			AllowDownload bool   `json:"allow_download"`
+			Must          string `json:"must"`
+			Never         string `json:"never"`
 		} `json:"sources"`
 	} `json:"topics"`
 	Nodes []struct {
@@ -31,6 +36,8 @@ type Seed struct {
 	Items []struct {
 		Item
 		Day string `json:"day"`
+		// Whole says that Body is all there is to read, so the page itself isn't asked.
+		Whole bool
 	} `json:"items"`
 }
 
@@ -50,19 +57,38 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
+	for _, t := range s.Topics {
+		for _, x := range t.Sources {
+			for _, p := range []string{x.Must, never(s.Never, x.Never)} {
+				if _, err := pattern(p); err != nil {
+					return fmt.Errorf("%s: source %s: %w", path, x.Title, err)
+				}
+			}
+		}
+	}
 	now := time.Now().Unix()
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Everything of the owner's starts as gone, and what the file still names comes back.
+	if _, err := tx.ExecContext(ctx, `UPDATE sources SET off = 1 WHERE found_by = 'owner'`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE items SET kept = 0 WHERE kept = 1 AND source IS NULL AND mine = 0`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE topics SET weight = 0 WHERE id NOT LIKE 't-%'`); err != nil {
+		return err
+	}
 	for k, t := range s.Topics {
 		if t.ID == "" || t.Name == "" {
 			return fmt.Errorf("%s: topic %d has no id or name", path, k+1)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO topics (id, name, about, node, slot, because, img, since, place) VALUES (?,?,?,?,?,?,?,?,?)
-			ON CONFLICT (id) DO UPDATE SET name = excluded.name, about = excluded.about, node = excluded.node, slot = excluded.slot, because = excluded.because, img = excluded.img, place = excluded.place`,
-			t.ID, t.Name, t.About, t.Node, cmp.Or(t.Slot, "like"), t.Because, t.Img, now, k); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO topics (id, name, about, node, slot, because, img, since, place, weight) VALUES (?,?,?,?,?,?,?,?,?,?)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name, about = excluded.about, node = excluded.node, slot = excluded.slot, because = excluded.because, img = excluded.img, place = excluded.place, weight = excluded.weight`,
+			t.ID, t.Name, t.About, t.Node, cmp.Or(t.Slot, "like"), t.Because, t.Img, now, k, cmp.Or(t.Weight, 1)); err != nil {
 			return fmt.Errorf("topic %s: %w", t.ID, err)
 		}
 		for _, x := range t.Sources {
@@ -70,22 +96,43 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 			if every == 0 {
 				return fmt.Errorf("topic %s: no such kind of source: %q", t.ID, x.Kind)
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, img, every, allow_download) VALUES (?,?,?,?,?,?,?)
-				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
-				x.Kind, x.URL, x.Title, t.ID, x.Img, every, x.AllowDownload); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, img, every, allow_download, must, never) VALUES (?,?,?,?,?,?,?,?,?)
+				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, must = excluded.must, never = excluded.never, found_by = 'owner', off = 0, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
+				x.Kind, x.URL, x.Title, t.ID, x.Img, every, x.AllowDownload, x.Must, never(s.Never, x.Never)); err != nil {
 				return fmt.Errorf("source %s: %w", x.URL, err)
 			}
 		}
+	}
+	// A source that moved takes along what it brought.
+	if _, err := tx.ExecContext(ctx, `UPDATE items SET topic = (SELECT topic FROM sources WHERE id = items.source) WHERE kept = 0 AND source IN (SELECT id FROM sources WHERE off = 0) AND topic <> (SELECT topic FROM sources WHERE id = items.source)`); err != nil {
+		return err
 	}
 	for _, n := range s.Nodes {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO nodes (id, label, kind, about, topic) VALUES (?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET label = excluded.label, kind = excluded.kind, topic = excluded.topic`, n.ID, n.Label, n.Kind, n.About, n.Topic); err != nil {
 			return fmt.Errorf("node %s: %w", n.ID, err)
 		}
 	}
+	// A field that is no longer followed leaves the map too, with what was only there because of it.
+	named, err := json.Marshal(s.Nodes)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE topic IN (SELECT id FROM topics WHERE weight = 0) AND id NOT IN (SELECT value ->> 'ID' FROM json_each(?))`, string(named)); err != nil {
+		return err
+	}
+	for _, l := range s.Links {
+		// Put another way in the file since last time.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE a = ? AND b = ? AND source = ? AND how <> ?`, l.A, l.B, l.Source, l.How); err != nil {
+			return err
+		}
+	}
 	for _, l := range s.Links {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO links (a, b, how, source, found) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING`, l.A, l.B, l.How, l.Source, now); err != nil {
 			return fmt.Errorf("link %s to %s: %w", l.A, l.B, err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE topic = '' AND NOT EXISTS (SELECT 1 FROM links WHERE a = nodes.id OR b = nodes.id) AND id NOT IN (SELECT value ->> 'ID' FROM json_each(?))`, string(named)); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -98,6 +145,24 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 		if _, err := d.Put(ctx, i.Item); err != nil {
 			return fmt.Errorf("item %s: %w", i.Title, err)
 		}
+		// It may be here already, brought in by a source under another name or topic. What was picked by hand wins.
+		u := Canonical(i.URL)
+		if _, err := d.ExecContext(ctx, `UPDATE items SET topic = ?, kind = ?, title = ?, by = ?, why = ?, path = ?, lede = CASE WHEN ? <> '' THEN ? ELSE lede END, date = CASE WHEN ? > 0 THEN ? ELSE date END WHERE url = ? AND (topic, kind, title, by, why, path) IS NOT (?, ?, ?, ?, ?, ?)`,
+			i.Topic, i.Kind, i.Title, i.By, i.Why, i.Path, i.Lede, i.Lede, i.Date, i.Date, u, i.Topic, i.Kind, i.Title, i.By, i.Why, i.Path); err != nil {
+			return fmt.Errorf("item %s: %w", i.Title, err)
+		}
+		if i.Whole {
+			if _, err := d.ExecContext(ctx, `UPDATE items SET body = ?, lede = ?, read_state = 'read' WHERE url = ? AND body <> ?`, i.Body, i.Lede, u, i.Body); err != nil {
+				return fmt.Errorf("item %s: %w", i.Title, err)
+			}
+		}
 	}
-	return nil
+	return d.Judge(ctx, 0)
+}
+
+func never(all, own string) string {
+	if all == "" || own == "" {
+		return cmp.Or(all, own)
+	}
+	return "(?:" + all + ")|(?:" + own + ")"
 }

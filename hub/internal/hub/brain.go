@@ -742,7 +742,7 @@ func (h *Hub) hunt(ctx context.Context, p portrait, aims []goalLine) error {
 		if !known[f.Topic] {
 			f.Topic = cmp.Or(from[m.ID].topic, h.fits(ctx, f.Title, f.Lede))
 		}
-		if err := h.bring(ctx, f.Item, "Nexus went looking for this.", false); err != nil {
+		if err := h.bring(ctx, f.Item, wentLooking, false); err != nil {
 			return err
 		}
 		came[from[m.ID].id]++

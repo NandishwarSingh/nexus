@@ -20,6 +20,9 @@ var learnt = []struct{ table, cols, which string }{
 	{"prefs", "k, v", "k LIKE 'weight:%'"},
 }
 
+// wentLooking is what stands on everything the hub found by itself.
+const wentLooking = "Nexus went looking for this."
+
 // StartOver forgets what was learnt, and gives the number that puts it back.
 func (h *Hub) StartOver(ctx context.Context, who string) (int64, error) {
 	var do, back []Step
@@ -41,12 +44,20 @@ func (h *Hub) StartOver(ctx context.Context, who string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	do = append(do, locked(`INSERT INTO prefs (k, v) VALUES ('brain-again', '1') ON CONFLICT (k) DO UPDATE SET v = '1'`))
-	id, err := h.change(ctx, who, "start_over", "Forgot what you liked, skipped and opened", do, back)
-	if err == nil {
-		h.Wake()
+	// What it went looking for because of all that goes too.
+	var found string
+	if err := h.DB.QueryRowContext(ctx, `SELECT json_group_array(id) FROM items WHERE mine = 1 AND why = ?`, wentLooking).Scan(&found); err != nil {
+		return 0, err
 	}
-	return id, err
+	do = append(do, step(`UPDATE items SET mine = 0 WHERE id IN (SELECT value FROM json_each(?))`, found),
+		locked(`INSERT INTO prefs (k, v) VALUES ('brain-again', '1') ON CONFLICT (k) DO UPDATE SET v = '1'`))
+	back = append(back, step(`UPDATE items SET mine = 1 WHERE id IN (SELECT value FROM json_each(?))`, found))
+	id, err := h.change(ctx, who, "start_over", "Forgot what you liked, skipped and opened", do, back)
+	if err != nil {
+		return 0, err
+	}
+	h.Wake()
+	return id, h.DB.Judge(ctx, 0)
 }
 
 func (h *Hub) afreshRoutes(on route2) {

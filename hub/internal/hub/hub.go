@@ -45,6 +45,8 @@ type Hub struct {
 	Asker  Asker
 	// Guest is set on the copy of the hub that visitors see, see guest.go.
 	Guest bool
+	// Study is the folder with the posts of study mode, see study.go. Empty or missing, there is no such mode.
+	Study string
 	// Share is the public address visitors come by. Empty, there are no visitors.
 	Share string
 

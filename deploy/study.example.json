@@ -1,0 +1,29 @@
+{
+  "subjects": [
+    { "id": "knots", "name": "Knots", "chip": "Knots", "line": "Holds until it matters.", "tint": "sand", "modules": ["Loops", "Bends", "Hitches"] }
+  ],
+  "from": "From the handbook",
+  "voice": "en",
+  "again": ["Second time.", "Third time. The rope is worried.", "It knows your name by now."],
+  "order": ["bowline", "which-bend"],
+  "posts": [
+    {
+      "id": "bowline", "kind": "lesson", "sub": "knots", "module": 1, "title": "A loop that never slips", "art": "bowline",
+      "steps": [
+        { "text": "Make a small loop, with the long end behind it.", "next": "Through" },
+        { "text": "Bring the short end up through the loop, around the back and down again.", "note": "Pull the long end, not the short one." }
+      ]
+    },
+    {
+      "id": "which-bend", "kind": "question", "sub": "knots", "module": 2, "title": "Two ropes, two sizes", "art": "bend",
+      "ask": "Which knot joins a thick rope to a thin one?",
+      "options": [
+        { "text": "A reef knot", "roast": "That one opens as soon as you look away." },
+        { "text": "A sheet bend" },
+        { "text": "A bowline", "roast": "A fine loop. Nobody asked for a loop." }
+      ],
+      "right": 1, "yes": "It holds.", "explain": "A sheet bend keeps its grip when the ropes aren't the same size."
+    },
+    { "id": "knot-short", "kind": "short", "sub": "knots", "module": 3, "title": "Two hitches", "beats": ["One hitch slips.", "Two hitches don't."] }
+  ]
+}

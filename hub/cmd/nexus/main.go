@@ -168,6 +168,7 @@ func env(k, or string) string { return cmp.Or(os.Getenv(k), or) }
 //
 //	NEXUS_DATA    where everything is kept
 //	NEXUS_SEED    the file with topics, sources and the start of the map
+//	NEXUS_STUDY   the folder with the posts of study mode, "study" beside the seed unless said
 //	NEXUS_LISTEN  address on this machine, 127.0.0.1:8484
 //	NEXUS_HOST    the name it's reached by, such as home.tail1234.ts.net
 //	NEXUS_OWNER   the tailnet login that may come in
@@ -232,6 +233,9 @@ func serve(ctx context.Context) error {
 	if bin := os.Getenv("NEXUS_CLAUDE"); bin != "" {
 		limit, _ := strconv.Atoi(env("NEXUS_CLAUDE_CAP", "60"))
 		h.Asker = &hub.Claude{Bin: bin, Home: filepath.Join(data, "claude"), MCP: "http://" + listen + "/mcp", Token: door.Token, Cap: limit}
+	}
+	if h.Study = os.Getenv("NEXUS_STUDY"); h.Study == "" && seed != "" {
+		h.Study = filepath.Join(filepath.Dir(seed), "study")
 	}
 	if p := os.Getenv("NEXUS_BOARD"); p != "" {
 		h.Board = &board.Board{Port: p}

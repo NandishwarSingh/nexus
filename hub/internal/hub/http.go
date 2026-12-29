@@ -189,6 +189,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.playlistRoutes(on)
 	h.mixRoutes(on)
 	h.brainRoutes(on)
+	h.studyRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
 	}
@@ -213,7 +214,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 }
 
 // notPages are addresses that are never a page of the app, so a wrong one is an error and not the app.
-var notPages = regexp.MustCompile(`^(?:api|assets|img|copy|media|art|file|radio|mcp)(?:/|$)`)
+var notPages = regexp.MustCompile(`^(?:api|assets|img|copy|media|art|file|radio|mcp|study)(?:/|$)`)
 
 // app serves the built web app. Every page is the same document, files with a hash in their name never change.
 func (h *Hub) app(files fs.FS) http.HandlerFunc {
@@ -373,7 +374,7 @@ func (h *Hub) feedRoutes(on route2) {
 		}
 		nodes, links := h.Graph.Size()
 		return reply(w, map[string]any{"topics": ts, "marks": m, "headlines": news, "mix": songs, "stations": stations, "feed": map[string]any{"name": feed, "items": items}, "vault": h.lockSeen(),
-			"claude": h.Asker != nil && h.Asker.Ready(ctx), "guest": h.Guest, "map": map[string]int{"nodes": nodes, "links": links}, "at": time.Now().UTC().Format(time.RFC3339)})
+			"claude": h.Asker != nil && h.Asker.Ready(ctx), "guest": h.Guest, "study": h.studies(), "map": map[string]int{"nodes": nodes, "links": links}, "at": time.Now().UTC().Format(time.RFC3339)})
 	})
 	on("GET /api/feed", func(w http.ResponseWriter, r *http.Request) error {
 		name, items, err := h.Page(r.Context(), r.URL.Query().Get("name"), num(r, "at", 0), min(max(num(r, "n", 20), 1), 50))

@@ -162,6 +162,7 @@ The riskiest human part. If it isn't opened every day, nothing after this matter
 | B32 | A switch on home between study, both and fun | It is on home only, stays as it was after a restart, and in the mixed feed no two study posts stand next to each other while the feed lasts | done 2026-12-29: the switch shows on home only, and web/test/rules.test.ts covers the mixing | web | |
 | B33 | Wrong answers come back after three days | Answers are kept in the vault, a wrong one is due on the third day and a right one never, and nothing is written while it's locked | done 2026-12-29: hub/internal/hub/study_test.go and web/test/rules.test.ts | vault, web | |
 | B34 | Reels that look right on a phone | At 402 by 874 with a phone's name the video fills the screen, starts within half a second of a swipe, and YouTube's own button doesn't show on it, in 20 of 20 swipes | partial 2026-12-29: 4 of 4 swipes on a copy, started after 0.35 s. The first video of a visit still shows the button | web | |
+| B35 | Start over: forget what was liked, skipped and opened, with a way back | After it nothing learnt is left and what was saved is, and undo brings all of it back | done 2026-12-29: hub/internal/hub/afresh_test.go | vault, web | |
 | B13 | One week of real use | Seven days of opens, likes and skips are recorded and compared with the gate | todo | ranking | owner |
 
 ## Phase C: The map

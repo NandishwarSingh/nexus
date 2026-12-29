@@ -17,7 +17,7 @@ const PLACE: Record<string, string> = { youtube: "YouTube", podcasts: "Podcasts"
 export function TastePage() {
   const open = useStore((s) => s.vault.open);
   const [b, setB] = useState<Brain | null>(null);
-  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [leaving, setLeaving] = useState(false);
   const { toast } = useToast();
   const look = () => read<Brain>("brain").then((r) => { setB(r); setProblem(""); }, (e: Error) => setProblem(e.message));
   useEffect(() => { if (open) void look(); }, [open]);
@@ -33,6 +33,15 @@ export function TastePage() {
   if (!b) return <main className="nx-page"><h1>Your taste</h1><p className="nx-quiet">{problem || "Opening"}</p></main>;
   const add = async () => { setBusy(true); if (await tell(() => api("POST", "aims", { What: text.trim() }))) { setText(""); if (!b.goals) await tell(() => api("PUT", "brain", { Goals: true }), { goals: true }); } setBusy(false); };
   const remove = (a: Aim) => tell(() => api("PATCH", `aims/${a.id}`, { Gone: true }), { aims: b.aims.filter((x) => x !== a) }).then((ok) => { if (ok) toast({ title: "Goal removed", description: a.what, action: { label: "Undo", onClick: () => void tell(() => api("PATCH", `aims/${a.id}`, { Gone: false })) } }); });
+  const over = async () => {
+    setLeaving(true);
+    try {
+      const { change } = (await api("POST", "taste/forget")) as { change: number };
+      await look(); void load();
+      toast({ title: "It starts from zero", description: "It learns again from what you like and skip.", action: { label: "Undo", onClick: () => void tell(() => api("POST", `changes/${change}/undo`)) } });
+    } catch (e) { toast({ title: "That didn't work", description: (e as Error).message }); }
+    setLeaving(false);
+  };
   return (
     <main className="nx-page nx-taste">
       <h1>Your taste</h1>
@@ -60,6 +69,10 @@ export function TastePage() {
         <header><div><h2 id="hunt-h">What it went looking for</h2></div></header>
         <ul className="nx-hunts">{b.searches.map((s, k) => <li key={k}><span><b>{s.q}</b><small>{PLACE[s.place] ?? s.place}{s.why && `, ${s.why.replace(/^./, (c) => c.toLowerCase())}`}</small></span><em>{!s.done ? "soon" : s.found ? `${s.found} came in` : "nothing good"}</em></li>)}</ul>
       </section>}
+      <section aria-labelledby="over-h">
+        <header><div><h2 id="over-h">Start over</h2><p>Forgets what you liked, skipped and opened, and learns from zero. What you saved, your playlists, files, goals and study answers stay.</p></div>
+          <Button variant="secondary" loading={leaving} onClick={() => void over()}>Start over</Button></header>
+      </section>
       <section aria-labelledby="who-h">
         <header><div><h2 id="who-h">Let Claude choose with it</h2><p>{b.ready || !b.on ? "Your own Claude, on the home lab, gets the titles of what you liked, saved, opened and skipped, your topics and your goals. It never gets your files, chats, notes or bookmarks. Off, the feed goes by your likes alone." : <>Claude Code isn't signed in on the home lab. Run <code>{b.signin}</code> once.</>}</p></div>
           <Switch aria-label="Let Claude choose with it" checked={b.on} onChange={(e) => void tell(() => api("PUT", "brain", { On: e.target.checked }), { on: e.target.checked })} /></header>

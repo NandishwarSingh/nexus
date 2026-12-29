@@ -190,6 +190,7 @@ func (h *Hub) Handler(door Door, app fs.FS, tools http.Handler) http.Handler {
 	h.mixRoutes(on)
 	h.brainRoutes(on)
 	h.studyRoutes(on)
+	h.afreshRoutes(on)
 	if tools != nil {
 		mux.Handle("/mcp", tools)
 	}

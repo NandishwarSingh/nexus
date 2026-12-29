@@ -9,11 +9,25 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"syscall"
 	"time"
 )
 
 const Agent = "Mozilla/5.0 (compatible; NexusReader/1.0; personal feed reader)"
+
+// Named says who is asking. Wikimedia lets a program that gives an address to write to ask two hundred
+// times a minute and every other one ten times, so its sites get the page of this project.
+const Named = "NexusBot/1.0 (https://github.com/NandishwarSingh/nexus) Go-http-client/2.0"
+
+var wikimedia = regexp.MustCompile(`(?:^|\.)(?:wikidata|wikipedia|wikimedia)\.org$`)
+
+func agent(host string) string {
+	if wikimedia.MatchString(host) {
+		return Named
+	}
+	return Agent
+}
 
 var ErrPrivate = errors.New("that address is on a private network")
 
@@ -60,7 +74,7 @@ func Get(ctx context.Context, url string, max int64, header map[string]string) (
 
 // Do sends a request and reads an answer of at most max bytes.
 func Do(req *http.Request, max int64, header map[string]string) ([]byte, *http.Response, error) {
-	req.Header.Set("User-Agent", Agent)
+	req.Header.Set("User-Agent", agent(req.URL.Hostname()))
 	req.Header.Set("Accept-Language", "en-IN,en;q=0.9,hi;q=0.6")
 	for k, v := range header {
 		if v != "" {

@@ -20,9 +20,9 @@ Nexus is a working name, and this is young: it was built in days and one person 
 - Upload a whole folder. Films, series and songs are sorted by themselves, converted when a phone can't play them, and show up in the feed
 - PDFs, Office files, e-books, text and exported WhatsApp chats are read page by page, so you can search inside them
 - A map of how things are connected, with the source of every link
-- An app you can put on the iPhone's home screen. The last feed still opens when the hub is off
+- An app you can put on the iPhone's home screen. It opens at once with what it fetched the time before, also when the hub is off
 - Search YouTube, songs, podcasts, Hacker News, GitHub, Wikipedia, papers, the Internet Archive and pictures from one box, and bring a thing in with one tap
-- What plays next is picked by your own feed. Playlists, mixes for the day, and a page to scroll one thing at a time
+- What plays next is picked by your own feed. Playlists, mixes for the day, and a page to scroll through short videos, with the next ones loaded ahead
 - With your own Claude signed in it learns your taste from what you like and skip, and in goal mode part of the feed helps with goals you wrote down. One switch turns it off
 - Bookmarks with the page's text kept, from a button in the browser or the phone's share button
 - An MCP server with 49 tools, so Claude Code or another assistant can read and change nearly all of it. Switches say what it may see, every read is logged and every change can be undone. No tool deletes a file or opens the lock
@@ -52,6 +52,8 @@ The hub listens on loopback only. [Tailscale](https://tailscale.com) stands in f
 3. `tailscale serve --bg --https=443 http://127.0.0.1:8484` on the server
 
 Reddit turns programs away, so its posts come through [a reader on Apify](https://apify.com/dami_studio/reddit-scraper). Put an Apify key in a file only the hub can read and name it in `NEXUS_APIFY`, as in the example. Each community is read three times a day, only the posts of the last day with their top comments, for about a cent. One read can never cost more than two. Without a key the hub asks a public archive, which isn't always up. A community is a source like any other: `{"kind": "reddit", "url": "https://reddit.com/r/name"}`.
+
+The map starts from the `nodes` in that file and grows a little every night with what Wikidata knows about them. Give each one its page there, `"Wikidata": "Q14579"`, or `"none"` if it doesn't have one. Several things can share a name, so without it the hub only takes a page when its kind (`Person`, `Film`, `Song` and so on) fits and no other page does. If it can't tell, it leaves the thing alone. Changing the page later takes out what the wrong one brought in.
 
 A topic with `"private": true` is only ever shown to you. Visitors don't get its name, its posts or its pictures, and it can't have a place on the map.
 

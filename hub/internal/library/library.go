@@ -288,7 +288,8 @@ func (l *Library) addPart(ctx context.Context, path string, w Work, p Part) (str
 	now := time.Now().Unix()
 	if id == "" {
 		id = newID()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO works (id, kind, title, by, year, quality, langs, added) VALUES (?,?,?,?,?,?,?,?)`, id, w.Kind, w.Title, w.By, w.Year, w.Quality, strings.Join(w.Langs, ", "), now); err != nil {
+		// Own things stay out of the feed until their switch is turned on.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO works (id, kind, title, by, year, quality, langs, added, quiet) VALUES (?,?,?,?,?,?,?,?,1)`, id, w.Kind, w.Title, w.By, w.Year, w.Quality, strings.Join(w.Langs, ", "), now); err != nil {
 			return "", err
 		}
 	} else if _, err := tx.ExecContext(ctx, `UPDATE works SET added = ? WHERE id = ?`, now, id); err != nil {

@@ -107,7 +107,8 @@ func localHTTPS(t *testing.T, h http.Handler) *httptest.Server {
 	return srv
 }
 
-// quietNow moves the local clock into the quiet hours, whatever the real time is.
+// quietNow moves the local clock into the quiet hours, whatever the real time is. It comes before any server
+// is started: a server reads the clock's zone until it's closed, and what's set up first is put back last.
 func quietNow(t *testing.T) {
 	t.Helper()
 	old := time.Local
@@ -159,6 +160,7 @@ func TestQuietHours(t *testing.T) {
 
 func (s *copySite) withEpisode(t *testing.T) (string, string, []byte) {
 	t.Helper()
+	quietNow(t)
 	data := make([]byte, 20<<10)
 	for i := range data {
 		data[i] = byte(i*31 + 7)
@@ -176,7 +178,6 @@ func (s *copySite) withEpisode(t *testing.T) (string, string, []byte) {
 	if _, err := s.h.DB.Exec(`UPDATE items SET img_state = 'ok' WHERE id = 'ep1'`); err != nil {
 		t.Fatal(err)
 	}
-	quietNow(t)
 	if !s.h.nextCopy(context.Background()) {
 		t.Fatal("the episode wasn't fetched")
 	}
@@ -278,6 +279,7 @@ func TestFailedEpisodeCopiesLeaveNothingAndCountTries(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			quietNow(t)
 			s := newCopySite(t)
 			var hits atomic.Int32
 			srv := localHTTPS(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +287,6 @@ func TestFailedEpisodeCopiesLeaveNothingAndCountTries(t *testing.T) {
 				c.serve(w, r)
 			}))
 			s.put(store.Item{ID: "ep1", Kind: "podcast", Title: "An episode", URL: "https://harbour.example/ep1", Src: srv.URL + "/episode.mp3"})
-			quietNow(t)
 			ctx := context.Background()
 			for attempt := 1; attempt <= copyTries; attempt++ {
 				if !s.h.nextCopy(ctx) {

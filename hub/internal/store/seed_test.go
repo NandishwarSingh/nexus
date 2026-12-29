@@ -157,3 +157,50 @@ func TestAPrivateTopicStaysOffTheMap(t *testing.T) {
 		t.Errorf("the owner sees %+v, a visitor %+v", mine, theirs)
 	}
 }
+
+func TestAShorterWaitCountsAtOnce(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	d, err := Open(ctx, filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	load := func(every int) {
+		t.Helper()
+		p := filepath.Join(dir, "sources.json")
+		s := fmt.Sprintf(`{"topics":[{"id":"boats","name":"Boats","sources":[{"kind":"feed","url":"https://a.example/read","title":"Read","every":%[1]d},{"kind":"feed","url":"https://a.example/failing","title":"Failing","every":%[1]d},{"kind":"feed","url":"https://a.example/never","title":"Never","every":%[1]d}]}]}`, every)
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.LoadSeed(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := func(title string) (n int64) {
+		t.Helper()
+		if err := d.QueryRowContext(ctx, `SELECT next_at FROM sources WHERE title = ?`, title).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	load(86400)
+	// Both were read at 1000000. One of them has failed since and has to wait.
+	if _, err := d.ExecContext(ctx, `UPDATE sources SET last_ok = 1000000, next_at = 1086400, fails = title = 'Failing' WHERE title <> 'Never'`); err != nil {
+		t.Fatal(err)
+	}
+	never := next("Never")
+	load(28800)
+	if n := next("Read"); n != 1028800 {
+		t.Errorf("read again at %d, want eight hours after the last time", n)
+	}
+	if n := next("Failing"); n != 1086400 {
+		t.Errorf("a failing source is asked at %d, before its wait is over", n)
+	}
+	if n := next("Never"); n != never {
+		t.Errorf("one that was never read moved from %d to %d", never, n)
+	}
+	load(86400)
+	if n := next("Read"); n != 1028800 {
+		t.Errorf("a longer wait moved the next time to %d", n)
+	}
+}

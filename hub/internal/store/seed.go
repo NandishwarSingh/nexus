@@ -100,8 +100,9 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 			if every == 0 {
 				return fmt.Errorf("topic %s: no such kind of source: %q", t.ID, x.Kind)
 			}
+			// A source that is asked more often from now on doesn't sit out the long wait it began with.
 			if _, err := tx.ExecContext(ctx, `INSERT INTO sources (kind, url, title, topic, img, every, allow_download, must, never, since, because) VALUES (?,?,?,?,?,?,?,?,?,?,?)
-				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, must = excluded.must, never = excluded.never, because = excluded.because, found_by = 'owner', off = paused, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
+				ON CONFLICT (url) DO UPDATE SET kind = excluded.kind, topic = excluded.topic, img = excluded.img, every = excluded.every, allow_download = excluded.allow_download, must = excluded.must, never = excluded.never, because = excluded.because, found_by = 'owner', off = paused, next_at = CASE WHEN fails = 0 AND last_ok > 0 THEN min(next_at, last_ok + excluded.every) ELSE next_at END, title = CASE excluded.title WHEN '' THEN title ELSE excluded.title END`,
 				x.Kind, x.URL, x.Title, t.ID, x.Img, every, x.AllowDownload, x.Must, never(s.Never, x.Never), now, x.Because); err != nil {
 				return fmt.Errorf("source %s: %w", x.URL, err)
 			}

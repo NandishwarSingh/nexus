@@ -161,8 +161,8 @@ func (h *Hub) copyDB(ctx context.Context) error {
 
 // SourcesFor finds where a thing publishes, from what Wikidata knows about it: its own
 // channel, its community, its pictures, and the news that names it.
-func (h *Hub) SourcesFor(ctx context.Context, label string) (out []store.Source, about string, err error) {
-	q, about, claims, err := h.Graph.Facts(ctx, label)
+func (h *Hub) SourcesFor(ctx context.Context, node, label string) (out []store.Source, about string, err error) {
+	q, about, claims, err := h.Graph.Facts(ctx, node, label)
 	if err != nil {
 		return nil, "", err
 	}
@@ -186,7 +186,7 @@ func (h *Hub) SourcesFor(ctx context.Context, label string) (out []store.Source,
 
 // start makes a topic on trial with its own sources. It only counts once something came in.
 func (h *Hub) start(ctx context.Context, label, node, because string) (string, int, error) {
-	src, about, err := h.SourcesFor(ctx, label)
+	src, about, err := h.SourcesFor(ctx, node, label)
 	if err != nil {
 		return "", 0, err
 	}

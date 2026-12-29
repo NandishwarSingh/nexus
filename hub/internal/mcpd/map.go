@@ -11,6 +11,7 @@ import (
 
 	"github.com/NandishwarSingh/nexus/hub/internal/graph"
 	"github.com/NandishwarSingh/nexus/hub/internal/hub"
+	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
 func (s server) mapTools(m *mcp.Server) {
@@ -32,13 +33,18 @@ type thing struct {
 	Topic string `json:"topic,omitempty"`
 	Links int    `json:"links"`
 	Steps int    `json:"steps,omitempty"`
+	// Wikidata is the page its facts come from, so a wrong match can be seen.
+	Wikidata string `json:"wikidata,omitempty"`
 }
 
 func asThing(n graph.Node) thing {
 	if n.Topic == "-" {
 		n.Topic = ""
 	}
-	return thing{Name: n.Label, Kind: n.Kind, About: n.About, Topic: n.Topic, Links: n.Links}
+	if n.Wikidata == store.NoPage {
+		n.Wikidata = ""
+	}
+	return thing{Name: n.Label, Kind: n.Kind, About: n.About, Topic: n.Topic, Links: n.Links, Wikidata: n.Wikidata}
 }
 
 func things(l []graph.Node) []thing {

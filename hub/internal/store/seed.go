@@ -30,6 +30,9 @@ type Seed struct {
 	} `json:"topics"`
 	Nodes []struct {
 		ID, Label, Kind, About, Topic string
+		// Wikidata is the page about this very thing, such as Q388, or "none" when there is none.
+		// Without it the hub looks for one by name, and leaves the thing alone when it isn't sure.
+		Wikidata string
 	} `json:"nodes"`
 	Links []struct {
 		A, B, How, Source string
@@ -114,6 +117,21 @@ func (d *DB) LoadSeed(ctx context.Context, path string) error {
 	}
 	for _, n := range s.Nodes {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO nodes (id, label, kind, about, topic) VALUES (?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET label = excluded.label, kind = excluded.kind, topic = excluded.topic`, n.ID, n.Label, n.Kind, n.About, n.Topic); err != nil {
+			return fmt.Errorf("node %s: %w", n.ID, err)
+		}
+		if n.Wikidata == "" {
+			continue
+		}
+		page := n.Wikidata
+		if page == "none" {
+			page = NoPage
+		} else if !IsQ(page) {
+			return fmt.Errorf("%s: %s: %q is not a Wikidata id, such as Q388, or none", path, n.ID, page)
+		}
+		if err := Pin(ctx, tx, n.ID, page); err != nil {
+			return fmt.Errorf("node %s: %w", n.ID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE nodes SET about = ? WHERE id = ? AND about = ''`, n.About, n.ID); err != nil {
 			return fmt.Errorf("node %s: %w", n.ID, err)
 		}
 	}

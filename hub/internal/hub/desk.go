@@ -56,7 +56,8 @@ func (h *Hub) proof(ctx context.Context, s string) (string, error) {
 
 // exactly finds a thing by its whole name.
 func (h *Hub) exactly(ctx context.Context, name string) (id, label string) {
-	_ = h.DB.QueryRowContext(ctx, `SELECT id, label FROM nodes WHERE label = ? COLLATE NOCASE LIMIT 1`, name).Scan(&id, &label)
+	// Two different things can share a name. The one with a topic comes first, then the best connected.
+	_ = h.DB.QueryRowContext(ctx, `SELECT id, label FROM nodes WHERE label = ? COLLATE NOCASE ORDER BY topic IN ('', '-'), (SELECT count(*) FROM links WHERE a = nodes.id OR b = nodes.id) DESC, id LIMIT 1`, name).Scan(&id, &label)
 	return
 }
 
@@ -208,9 +209,9 @@ func (h *Hub) RemoveThing(ctx context.Context, who, name string) (string, int64,
 	if id == "" {
 		return "", 0, fmt.Errorf("%q isn't on the map", name)
 	}
-	var kind, about, img, topic string
+	var kind, about, img, topic, page string
 	var looked int64
-	if err := h.DB.QueryRowContext(ctx, `SELECT kind, about, img, topic, looked FROM nodes WHERE id = ?`, id).Scan(&kind, &about, &img, &topic, &looked); err != nil {
+	if err := h.DB.QueryRowContext(ctx, `SELECT kind, about, img, topic, looked, wd FROM nodes WHERE id = ?`, id).Scan(&kind, &about, &img, &topic, &looked, &page); err != nil {
 		return "", 0, err
 	}
 	var n int
@@ -218,7 +219,7 @@ func (h *Hub) RemoveThing(ctx context.Context, who, name string) (string, int64,
 	if n > 0 {
 		return "", 0, fmt.Errorf("a topic the owner follows starts at %s, so it stays", label)
 	}
-	back := []Step{step(`INSERT INTO nodes (id, label, kind, about, img, topic, looked) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, id, label, kind, about, img, topic, looked)}
+	back := []Step{step(`INSERT INTO nodes (id, label, kind, about, img, topic, looked, wd) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, id, label, kind, about, img, topic, looked, page)}
 	rows, err := h.DB.QueryContext(ctx, `SELECT a, b, how, source, found FROM links WHERE a = ? OR b = ?`, id, id)
 	if err != nil {
 		return "", 0, err
@@ -259,9 +260,9 @@ func (h *Hub) GrowThing(ctx context.Context, who, name string) (string, int64, e
 		}
 	}
 	var wasLooked int64
-	var wasAbout string
+	var wasAbout, wasPage string
 	if !fresh {
-		if err := h.DB.QueryRowContext(ctx, `SELECT looked, about FROM nodes WHERE id = ?`, id).Scan(&wasLooked, &wasAbout); err != nil {
+		if err := h.DB.QueryRowContext(ctx, `SELECT looked, about, wd FROM nodes WHERE id = ?`, id).Scan(&wasLooked, &wasAbout, &wasPage); err != nil {
 			return "", 0, err
 		}
 	}
@@ -275,6 +276,9 @@ func (h *Hub) GrowThing(ctx context.Context, who, name string) (string, int64, e
 		return "", 0, err
 	}
 	if n == 0 {
+		if n, _ := h.Graph.Get(id); n.Wikidata == "" {
+			return fmt.Sprintf("It isn't clear which Wikidata page is about %s, so it was left alone.", label), 0, nil
+		}
 		return fmt.Sprintf("Wikidata has nothing new about %s.", label), 0, nil
 	}
 	back := []Step{step(`DELETE FROM links WHERE a = ? AND found >= ? AND source LIKE 'https://www.wikidata.org/%'`, id, since),
@@ -282,7 +286,7 @@ func (h *Hub) GrowThing(ctx context.Context, who, name string) (string, int64, e
 	if fresh {
 		back = append(back, step(`DELETE FROM nodes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM links WHERE a = nodes.id OR b = nodes.id)`, id))
 	} else {
-		back = append(back, step(`UPDATE nodes SET looked = ?, about = ? WHERE id = ?`, wasLooked, wasAbout, id))
+		back = append(back, step(`UPDATE nodes SET looked = ?, about = ?, wd = ? WHERE id = ?`, wasLooked, wasAbout, wasPage, id))
 	}
 	say := fmt.Sprintf("Looked up %s and added %s", label, count(n, "link", "links"))
 	c, err := h.change(ctx, who, "map_grow", say, nil, back)
@@ -513,7 +517,8 @@ func (h *Hub) FindSources(ctx context.Context, about string) ([]store.Source, st
 		l, err := h.Fetch.Feeds(ctx, about)
 		return l, "", err
 	}
-	l, what, err := h.SourcesFor(ctx, about)
+	node, _ := h.exactly(ctx, about)
+	l, what, err := h.SourcesFor(ctx, node, about)
 	// Reddit costs the owner money and has its own short list.
 	return slices.DeleteFunc(l, func(s store.Source) bool { return s.Kind == "reddit" }), what, err
 }

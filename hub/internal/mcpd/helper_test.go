@@ -296,6 +296,7 @@ func (s *site) fakeWikidata() {
 	const entities = `{"Entities":{"Q123":{"ID":"Q123","Labels":{"en":{"Value":"New Thing"}},"Descriptions":{"en":{"Value":"a thing"}},"Claims":{"P57":[{"Rank":"normal","Mainsnak":{"Datavalue":{"Value":{"ID":"Q456"}}}}]}},"Q456":{"ID":"Q456","Labels":{"en":{"Value":"Other Thing"}},"Descriptions":{"en":{"Value":"other"}},"Claims":{}}}}`
 	const search = `{"Search":[{"ID":"Q123","Label":"New Thing","Description":"a thing"}]}`
 	const sparql = `{"results":{"bindings":[]}}`
+	const which = `{"results":{"bindings":[{"i":{"value":"http://www.wikidata.org/entity/Q123"},"s":{"value":"3"}}]}}`
 	const names = `{"results":{"bindings":[{"i":{"value":"http://www.wikidata.org/entity/Q456"},"l":{"value":"Other Thing"},"d":{"value":"other"}}]}}`
 	old := safehttp.Client.Transport
 	safehttp.Client.Transport = pageTrip(func(r *http.Request) (*http.Response, error) {
@@ -304,6 +305,8 @@ func (s *site) fakeWikidata() {
 			body = sparql
 			if q, _ := io.ReadAll(r.Body); strings.Contains(string(q), "description") {
 				body = names
+			} else if strings.Contains(string(q), "DISTINCT") {
+				body = which
 			}
 		} else if r.URL.Query().Get("action") == "wbsearchentities" {
 			body = search

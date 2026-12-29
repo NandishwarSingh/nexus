@@ -4,6 +4,7 @@ package graph
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,8 @@ type Node struct {
 	Img   string `json:"img,omitempty"`
 	Topic string `json:"topic,omitempty"`
 	Links int    `json:"links"`
+	// Wikidata is the id of its page there: empty when it isn't known, store.NoPage when there is none.
+	Wikidata string `json:"-"`
 }
 
 type Link struct {
@@ -47,7 +50,7 @@ type Graph struct {
 }
 
 func (g *Graph) Reload(ctx context.Context) error {
-	rows, err := g.DB.QueryContext(ctx, `SELECT id, label, kind, about, img, topic FROM nodes`)
+	rows, err := g.DB.QueryContext(ctx, `SELECT id, label, kind, about, img, topic, wd FROM nodes`)
 	if err != nil {
 		return err
 	}
@@ -56,7 +59,7 @@ func (g *Graph) Reload(ctx context.Context) error {
 	names := map[string][]int32{}
 	for rows.Next() {
 		var n Node
-		if err := rows.Scan(&n.ID, &n.Label, &n.Kind, &n.About, &n.Img, &n.Topic); err != nil {
+		if err := rows.Scan(&n.ID, &n.Label, &n.Kind, &n.About, &n.Img, &n.Topic, &n.Wikidata); err != nil {
 			rows.Close()
 			return err
 		}
@@ -262,13 +265,28 @@ func (g *Graph) Spread(start map[string]float64, n int) []Node {
 // plainWords are names too ordinary to be matched in running text.
 var plainWords = map[string]bool{"show": true, "home": true, "love": true, "film": true, "music": true, "news": true, "india": true, "hindi": true, "english": true, "science": true, "one": true, "the thing": true, "friends": true, "life": true}
 
+// ordinary are the words that are written small in at least four of some five thousand posts from three sites or more.
+// Wikidata brings in songs called "Wrong" and "For You", and most texts with those words aren't about the songs.
+var ordinary = func() map[string]bool {
+	out := map[string]bool{}
+	for w := range strings.FieldsSeq(ordinaryWords) {
+		out[w] = true
+	}
+	return out
+}()
+
+//go:embed ordinary.txt
+var ordinaryWords string
+
 // Named finds the things whose full name appears in a text. A name of one short or ordinary word doesn't count.
+// A name from Wikidata that is made of ordinary words counts when the text also names something tied to it.
 func (g *Graph) Named(text string) []Node {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	w := split(text)
-	var out []Node
+	var found, unsure []int32
 	used := map[int32]bool{}
+	called := map[string]int{} // where in found the thing of this name is
 	for k := range w {
 		for _, i := range g.names[w[k]] {
 			n := split(g.nodes[i].Label)
@@ -280,8 +298,29 @@ func (g *Graph) Named(text string) []Node {
 				continue
 			}
 			used[i] = true
-			out = append(out, g.nodes[i])
+			// A person and their first album can share a name. The text means the one with a topic, or the best known one.
+			if at, ok := called[l]; ok {
+				if a, b := g.nodes[found[at]], g.nodes[i]; a.Topic == "" && (b.Topic != "" || b.Links > a.Links) {
+					found[at] = i
+				}
+				continue
+			}
+			called[l] = len(found)
+			found = append(found, i)
 		}
+	}
+	for _, i := range found {
+		n := split(g.nodes[i].Label)
+		if store.IsQ(g.nodes[i].ID) && len(n) <= 3 && len(n) < len(w) && !slices.ContainsFunc(n, func(x string) bool { return !ordinary[x] }) {
+			unsure = append(unsure, i)
+		}
+	}
+	var out []Node
+	for _, i := range found {
+		if slices.Contains(unsure, i) && !slices.ContainsFunc(g.next[i], func(e edge) bool { return used[e.to] && !slices.Contains(unsure, e.to) }) {
+			continue
+		}
+		out = append(out, g.nodes[i])
 	}
 	return out
 }

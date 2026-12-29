@@ -204,3 +204,60 @@ func TestAShorterWaitCountsAtOnce(t *testing.T) {
 		t.Errorf("a longer wait moved the next time to %d", n)
 	}
 }
+
+func TestTheFileCanPutAWrongMatchRight(t *testing.T) {
+	ctx, dir := context.Background(), t.TempDir()
+	d, err := Open(ctx, filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	load := func(page string) error {
+		p := filepath.Join(dir, "sources.json")
+		s := fmt.Sprintf(`{"topics":[{"id":"boats","name":"Boats","node":"heron"}],"nodes":[{"ID":"heron","Label":"Heron","Kind":"Agency","Topic":"boats","Wikidata":%q},{"ID":"lake","Label":"Lake"}],
+			"links":[{"A":"heron","B":"lake","How":"Watches over","Source":"https://a.example/lake"}]}`, page)
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return d.LoadSeed(ctx, p)
+	}
+	if err := load("Q31"); err != nil {
+		t.Fatal(err)
+	}
+	// The wrong page was looked up. It brought a text and two things, one of which is tied to something else too.
+	// The right one is on the map as well, under another name.
+	if _, err := d.ExecContext(ctx, `UPDATE nodes SET about = 'genus of plants', looked = 5 WHERE id = 'heron';
+		INSERT INTO nodes (id, label, wd) VALUES ('Q71', 'A botanist', 'Q71'), ('Q72', 'A garden', 'Q72'), ('Q32', 'Heron Agency', 'Q32');
+		INSERT INTO links (a, b, how, source, found) VALUES ('heron', 'Q71', 'named by', 'https://www.wikidata.org/wiki/Q31', 5), ('Q72', 'heron', 'grows', 'https://www.wikidata.org/wiki/Q31', 5), ('Q72', 'lake', 'lies at', 'https://www.wikidata.org/wiki/Q72', 5), ('Q32', 'lake', 'owns', 'https://www.wikidata.org/wiki/Q32', 5)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := load("Q32"); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := d.QueryRowContext(ctx, `SELECT wd || about || looked || (SELECT group_concat(a || '>' || b, ' ' ORDER BY a, b) FROM links) || (SELECT group_concat(id, ' ' ORDER BY id) FROM nodes) FROM nodes WHERE id = 'heron'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Q320" + "Q72>lake heron>lake heron>lake" + "Q72 heron lake"; got != want {
+		t.Errorf("after the right page: %q, want %q", got, want)
+	}
+	// Reading the same file again must not make it look everything up again.
+	if _, err := d.ExecContext(ctx, `UPDATE nodes SET about = 'agency', looked = 9 WHERE id = 'heron'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := load("Q32"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRowContext(ctx, `SELECT about || looked FROM nodes WHERE id = 'heron'`).Scan(&got); err != nil || got != "agency9" {
+		t.Errorf("read again: %q %v", got, err)
+	}
+	if err := load("none"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRowContext(ctx, `SELECT wd || about FROM nodes WHERE id = 'heron'`).Scan(&got); err != nil || got != "-" {
+		t.Errorf("without a page: %q %v", got, err)
+	}
+	if load("heron") == nil {
+		t.Error("took a word for a Wikidata id")
+	}
+}

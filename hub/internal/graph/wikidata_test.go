@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/NandishwarSingh/nexus/hub/internal/safehttp"
+	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
 // site is a Wikidata of our own. Every film is directed by Q900 and named by one work of its own.
@@ -230,5 +231,133 @@ func TestLookFindsAThingByItsName(t *testing.T) {
 	g := build(t, [][3]string{{"boats", "Boats", "film"}}, nil)
 	if n, err := g.Look(t.Context(), "boats"); err != nil || n != 2 {
 		t.Fatalf("%d links, %v", n, err)
+	}
+}
+
+// matched gives the Wikidata page and the description a thing ended up with.
+func matched(t *testing.T, g *Graph, id string) (page, about string) {
+	t.Helper()
+	if err := g.DB.QueryRow(`SELECT wd, about FROM nodes WHERE id = ?`, id).Scan(&page, &about); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func TestOnlyTheRightKindOfThingIsMatched(t *testing.T) {
+	const person, film, song, village, agency, plant = "Q5", "Q11424", "Q2188189", "Q532", "Q43229", "Q16521"
+	for _, c := range []struct {
+		name, kind string
+		pages      []page
+		want       string
+	}{
+		{"the right one comes second", "Agency", []page{{"Q31", "Heron", plant, 20}, {"Q32", "Heron", agency, 180}}, "Q32"},
+		{"only something else has the name", "Song", []page{{"Q31", "Heron", village, 5}}, ""},
+		{"a kind that can't be checked", "Listening device", []page{{"Q31", "Heron", film, 56}}, ""},
+		{"two people of one name", "Person", []page{{"Q31", "Heron", person, 9}, {"Q32", "Heron", person, 2}}, ""},
+		{"a person of that name, and a film", "Person", []page{{"Q31", "Heron", film, 90}, {"Q32", "Heron", person, 2}}, "Q32"},
+		{"nobody said the kind, and there are two", "Thing", []page{{"Q31", "Heron", film, 20}, {"Q32", "Heron", song, 15}}, ""},
+		{"nobody said the kind, and one is famous", "Thing", []page{{"Q31", "Heron", film, 2}, {"Q32", "Heron", song, 80}}, "Q32"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			wikidata(t, &site{pages: c.pages})
+			g := build(t, [][3]string{{"heron", "Heron", c.kind}}, nil)
+			if _, err := g.Grow(t.Context(), 5, quiet); err != nil {
+				t.Fatal(err)
+			}
+			page, about := matched(t, g, "heron")
+			if page != c.want || (about != "") != (c.want != "") {
+				t.Errorf("matched with %q (%q), want %q", page, about, c.want)
+			}
+			var links int
+			_ = g.DB.QueryRow(`SELECT count(*) FROM links WHERE a = 'heron' OR b = 'heron'`).Scan(&links)
+			if (links > 0) != (c.want != "") {
+				t.Errorf("%d links", links)
+			}
+		})
+	}
+}
+
+func TestAKnownPageIsUsedWithoutSearching(t *testing.T) {
+	s := &site{pages: []page{{"Q31", "The Heron", "Q11424", 90}}}
+	wikidata(t, s)
+	g := build(t, [][3]string{{"heron", "The Heron", "Listening device"}, {"song", "The Heron", "Song"}}, nil)
+	if _, err := g.DB.Exec(`UPDATE nodes SET wd = CASE id WHEN 'heron' THEN 'Q40' ELSE '-' END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Grow(t.Context(), 5, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if page, about := matched(t, g, "heron"); page != "Q40" || about != "film Q40" {
+		t.Errorf("the pinned one: %q %q", page, about)
+	}
+	if page, about := matched(t, g, "song"); page != "-" || about != "" {
+		t.Errorf("the one without a page: %q %q", page, about)
+	}
+	if slices.Contains(s.asked, "wbsearchentities") {
+		t.Errorf("asked %q", s.asked)
+	}
+	if id, about, _, err := g.Facts(t.Context(), "heron", "The Heron"); err != nil || id != "Q40" || about != "film Q40" {
+		t.Errorf("its facts come from %q %q %v", id, about, err)
+	}
+	if id, _, _, err := g.Facts(t.Context(), "song", "The Heron"); err != nil || id != "" {
+		t.Errorf("facts about something without a page: %q %v", id, err)
+	}
+}
+
+func TestThingsAreJoinedByTheirPage(t *testing.T) {
+	// Both films are directed by Q900, which Wikidata calls by its full name. There's a song of the same name as well.
+	s := &site{called: map[string]page{"Q900": {label: "Nadia Heron", class: "Q5"}, "Q1000": {label: "Boats", class: "Q7366"}}}
+	wikidata(t, s)
+	g := build(t, [][3]string{{"nadia", "NADIA", "Person"}, {"boats", "Boats", "Topic"}, {"Q10", "Film 0", "Film"}}, nil)
+	if _, err := g.DB.Exec(`UPDATE nodes SET wd = CASE id WHEN 'nadia' THEN 'Q900' WHEN 'Q10' THEN 'Q10' ELSE '-' END, looked = id <> 'Q10'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Grow(t.Context(), 1, quiet); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := g.DB.QueryRow(`SELECT count(*) FROM links WHERE a = 'Q10' AND b = 'nadia' AND how = 'directed by'`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the director under another name: %d links, %v", n, err)
+	}
+	if err := g.DB.QueryRow(`SELECT count(*) FROM links WHERE a = 'Q1000' AND b = 'Q10'`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the song isn't the topic: %d links, %v", n, err)
+	}
+	// The same person came in under both names before their page was known.
+	if _, err := g.DB.Exec(`UPDATE nodes SET wd = '' WHERE id = 'nadia'; INSERT INTO nodes (id, label, kind, wd) VALUES ('Q900', 'Nadia Heron', 'Person', 'Q900'); INSERT INTO links (a, b, how, source, found) VALUES ('boats', 'Q900', 'named after', 'https://a.example/', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := g.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(store.Pin(t.Context(), tx, "nadia", "Q900"), tx.Commit()); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.DB.QueryRow(`SELECT count(*) FROM links WHERE b = 'nadia' AND a IN ('boats', 'Q10') AND NOT EXISTS (SELECT 1 FROM nodes WHERE id = 'Q900')`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("two names, one person: %d links, %v", n, err)
+	}
+}
+
+func TestOrdinaryWordsAreNotAMention(t *testing.T) {
+	g := build(t, [][3]string{{"zayn", "Zayn Malik", "Person"}, {"Q1", "Wrong", "Song"}, {"Q2", "voice", "Thing"}, {"Q3", "Kunal Nayyar", "Person"}, {"Q4", "First Time", "Single"}, {"Q5", "Kunal Nayyar", "Album"}, {"Q6", "A show", "Show"}}, [][3]string{{"Q3", "Q6", "with"}, {"Q1", "zayn", "performed by"}, {"Q4", "zayn", "performed by"}})
+	for text, want := range map[string][]string{
+		"When Maps Go Wrong . Map Men":                   nil,
+		"The government passed the bill by voice vote":   nil,
+		"Zayn Malik sings Wrong live for the first time": {"First Time", "Wrong", "Zayn Malik"},
+		"Kunal Nayyar on his first time on a stage":      {"Kunal Nayyar"},
+		"wrong":                    {"Wrong"},
+		"A tour with Kunal Nayyar": {"Kunal Nayyar"},
+	} {
+		var got []string
+		for _, n := range g.Named(text) {
+			got = append(got, n.Label)
+			if n.ID == "Q5" {
+				t.Errorf("%q names the album, not the person", text)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q names %q, want %q", text, got, want)
+		}
 	}
 }

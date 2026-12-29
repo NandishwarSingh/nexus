@@ -27,14 +27,14 @@
     ]}
   ],
   "nodes": [
-    {"ID": "kernel", "Label": "Linux kernel", "Kind": "Topic", "About": "The core of the operating system.", "Topic": "kernel"},
-    {"ID": "space", "Label": "Space", "Kind": "Topic", "About": "Everything above the air.", "Topic": "space"},
-    {"ID": "birds", "Label": "Birds", "Kind": "Topic", "About": "", "Topic": "birds"},
-    {"ID": "bridges", "Label": "Bridges", "Kind": "Topic", "About": "", "Topic": "bridges"},
-    {"ID": "comics", "Label": "Comics", "Kind": "Topic", "About": "", "Topic": "comics"},
-    {"ID": "radio", "Label": "Live radio", "Kind": "Topic", "About": "", "Topic": "radio"},
-    {"ID": "ingenuity", "Label": "Ingenuity", "Kind": "Spacecraft", "About": "A small helicopter that flew on Mars and ran Linux.", "Topic": "space"},
-    {"ID": "mro", "Label": "Mars Reconnaissance Orbiter", "Kind": "Spacecraft", "About": "Carries the HiRISE camera.", "Topic": "space"}
+    {"ID": "kernel", "Label": "Linux kernel", "Kind": "Topic", "Wikidata": "Q14579", "About": "The core of the operating system.", "Topic": "kernel"},
+    {"ID": "space", "Label": "Space", "Kind": "Topic", "Wikidata": "Q4169", "About": "Everything above the air.", "Topic": "space"},
+    {"ID": "birds", "Label": "Birds", "Kind": "Topic", "Wikidata": "Q5113", "About": "", "Topic": "birds"},
+    {"ID": "bridges", "Label": "Bridges", "Kind": "Topic", "Wikidata": "Q12280", "About": "", "Topic": "bridges"},
+    {"ID": "comics", "Label": "Comics", "Kind": "Topic", "Wikidata": "Q1004", "About": "", "Topic": "comics"},
+    {"ID": "radio", "Label": "Live radio", "Kind": "Topic", "Wikidata": "Q273623", "About": "", "Topic": "radio"},
+    {"ID": "ingenuity", "Label": "Ingenuity", "Kind": "Spacecraft", "Wikidata": "Q48814715", "About": "A small helicopter that flew on Mars and ran Linux.", "Topic": "space"},
+    {"ID": "mro", "Label": "Mars Reconnaissance Orbiter", "Kind": "Spacecraft", "Wikidata": "Q183160", "About": "Carries the HiRISE camera.", "Topic": "space"}
   ],
   "links": [
     {"A": "ingenuity", "B": "space", "How": "Flew on Mars from 2021 to 2024", "Source": "https://en.wikipedia.org/wiki/Ingenuity_(helicopter)"},

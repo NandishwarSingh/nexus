@@ -3,6 +3,7 @@ package graph
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NandishwarSingh/nexus/hub/internal/safehttp"
+	"github.com/NandishwarSingh/nexus/hub/internal/store"
 )
 
 // The facts worth having on the map, and how each one reads.
@@ -193,7 +195,7 @@ func namedBy(ctx context.Context, qs []string) (map[string][]found, error) {
 	out := map[string][]found{}
 	for _, x := range l {
 		id, q := path.Base(x["i"]), path.Base(x["q"])
-		if how := back[path.Base(x["p"])]; how != "" && isQ(id) {
+		if how := back[path.Base(x["p"])]; how != "" && store.IsQ(id) {
 			out[q] = append(out[q], found{from: id, to: q, how: how, page: id})
 		}
 	}
@@ -223,35 +225,31 @@ func names(ctx context.Context, ids []string) (map[string]name, error) {
 	return out, nil
 }
 
-func isQ(id string) bool {
-	return len(id) > 1 && id[0] == 'Q' && strings.Trim(id[1:], "0123456789") == ""
-}
-
 func entities(ctx context.Context, ids []string, props string) (map[string]entity, error) {
 	var r struct{ Entities map[string]entity }
 	err := wd(ctx, url.Values{"action": {"wbgetentities"}, "ids": {strings.Join(ids, "|")}, "props": {props}, "languages": {"en"}}, &r)
 	return r.Entities, err
 }
 
-// thing is one place on the map that Wikidata is asked about.
-type thing struct{ id, label, kind string }
+// thing is one place on the map that Wikidata is asked about. wd is its page there, when that's known.
+type thing struct{ id, label, kind, wd string }
 
 // together is how many things are looked up with the same few requests.
 const together = 10
 
 // Grow looks up things on the map that haven't been looked up yet and adds what Wikidata knows about them.
-// Only things near the owner's topics are looked up, so the map grows outwards from there. What it got is
+// It begins with the owner's topics and what the owner put there, so the map grows outwards from those. What it got is
 // kept after every few things, so the next time goes on from where this one stopped.
 func (g *Graph) Grow(ctx context.Context, most int, log *slog.Logger) (added int, err error) {
-	rows, err := g.DB.QueryContext(ctx, `SELECT n.id, n.label, n.kind FROM nodes n LEFT JOIN links l ON l.a = n.id OR l.b = n.id LEFT JOIN mentions m ON m.node = n.id
-		WHERE n.looked = 0 AND n.topic <> '-' GROUP BY n.id ORDER BY (n.topic <> '') DESC, count(DISTINCT m.item) DESC, count(DISTINCT l.how || l.a || l.b) DESC LIMIT ?`, most)
+	rows, err := g.DB.QueryContext(ctx, `SELECT n.id, n.label, n.kind, n.wd FROM nodes n LEFT JOIN links l ON l.a = n.id OR l.b = n.id LEFT JOIN mentions m ON m.node = n.id
+		WHERE n.looked = 0 AND n.topic <> '-' GROUP BY n.id ORDER BY (n.topic <> '') DESC, n.id GLOB 'Q[0-9]*', count(DISTINCT m.item) DESC, count(DISTINCT l.how || l.a || l.b) DESC LIMIT ?`, most)
 	if err != nil {
 		return 0, err
 	}
 	var list []thing
 	for rows.Next() {
 		var t thing
-		if err := rows.Scan(&t.id, &t.label, &t.kind); err != nil {
+		if err := rows.Scan(&t.id, &t.label, &t.kind, &t.wd); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -303,7 +301,7 @@ func (g *Graph) Look(ctx context.Context, id string) (int, error) {
 	// Somebody is waiting for this one.
 	soon, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
-	added, err := g.lookup(soon, []thing{{id, n.Label, n.Kind}})
+	added, err := g.lookup(soon, []thing{{id, n.Label, n.Kind, n.Wikidata}})
 	if err != nil {
 		if soon.Err() != nil && ctx.Err() == nil {
 			err = ErrBusy
@@ -319,18 +317,22 @@ func (g *Graph) lookup(ctx context.Context, some []thing) (int, error) {
 	page := map[string]string{} // the thing's name here, and Wikidata's name for it
 	var qs []string
 	for _, t := range some {
-		q := t.id
-		if !isQ(q) {
+		q := t.wd
+		if q == "" && store.IsQ(t.id) {
+			q = t.id
+		}
+		if q == "" {
 			var err error
 			if q, err = search(ctx, t.label, t.kind); err != nil {
 				return 0, err
 			}
-			if q == "" {
-				if _, err := g.DB.ExecContext(ctx, `UPDATE nodes SET looked = ? WHERE id = ?`, time.Now().Unix(), t.id); err != nil {
-					return 0, err
-				}
-				continue
+		}
+		if !store.IsQ(q) {
+			// It has no page, or it isn't clear which one it is. Nothing is better than something wrong.
+			if _, err := g.DB.ExecContext(ctx, `UPDATE nodes SET looked = ? WHERE id = ?`, time.Now().Unix(), t.id); err != nil {
+				return 0, err
 			}
+			continue
 		}
 		page[t.id] = q
 		if !slices.Contains(qs, q) {
@@ -354,7 +356,7 @@ func (g *Graph) lookup(ctx context.Context, some []thing) (int, error) {
 			n := 0
 			for _, c := range es[q].Claims[p] {
 				var v struct{ ID string }
-				if c.Rank == "deprecated" || json.Unmarshal(c.Mainsnak.Datavalue.Value, &v) != nil || !isQ(v.ID) || n == 10 {
+				if c.Rank == "deprecated" || json.Unmarshal(c.Mainsnak.Datavalue.Value, &v) != nil || !store.IsQ(v.ID) || n == 10 {
 					continue
 				}
 				n++
@@ -389,21 +391,139 @@ func (g *Graph) lookup(ctx context.Context, some []thing) (int, error) {
 	return added, nil
 }
 
-// search finds Wikidata's name for something. Only an exact name counts, and never a page that lists
-// several things of that name.
+// search finds the Wikidata page of something by its exact name. A film, a village and a song can share one,
+// so the page has to be about the right kind of thing, and be the only such page. When it isn't clear, there is none.
 func search(ctx context.Context, label, kind string) (string, error) {
 	var r struct {
 		Search []struct{ ID, Label, Description string }
 	}
-	if err := wd(ctx, url.Values{"action": {"wbsearchentities"}, "search": {label}, "language": {"en"}, "type": {"item"}, "limit": {"5"}}, &r); err != nil {
+	if err := wd(ctx, url.Values{"action": {"wbsearchentities"}, "search": {label}, "language": {"en"}, "type": {"item"}, "limit": {"20"}}, &r); err != nil {
 		return "", err
 	}
+	var same []string
 	for _, s := range r.Search {
-		if strings.EqualFold(s.Label, label) && !strings.Contains(s.Description, "disambiguation") && fits(kind, s.Description) {
-			return s.ID, nil
+		if strings.EqualFold(s.Label, label) && !strings.Contains(s.Description, "disambiguation") {
+			same = append(same, s.ID)
 		}
 	}
+	c, known := classOf[strings.ToLower(kind)]
+	stated := kind != "" && !strings.EqualFold(kind, "Thing")
+	if len(same) == 0 || stated && !known {
+		return "", nil
+	}
+	fits := ""
+	if stated {
+		fits = ` ?i ` + c.path() + ` ?c . VALUES ?c { wd:` + strings.Join(c.ids, " wd:") + ` }`
+	}
+	l, err := rows(ctx, `SELECT DISTINCT ?i ?s WHERE { VALUES ?i { wd:`+strings.Join(same, " wd:")+` } ?i wikibase:sitelinks ?s .`+fits+` }`)
+	if err != nil {
+		return "", err
+	}
+	pages := map[string]int{} // how many languages wrote about each that fits
+	for _, x := range l {
+		pages[path.Base(x["i"])], _ = strconv.Atoi(x["s"])
+	}
+	var right []string
+	for _, id := range same {
+		if _, ok := pages[id]; ok {
+			right = append(right, id)
+		}
+	}
+	slices.SortStableFunc(right, func(a, b string) int { return pages[b] - pages[a] })
+	switch {
+	case len(right) == 0:
+		return "", nil
+	case len(right) == 1:
+		return right[0], nil
+	case !stated && pages[right[0]] >= 10 && pages[right[0]] >= 5*pages[right[1]]:
+		// Nobody said what kind of thing it is, and one is far better known than anything else of that name.
+		return right[0], nil
+	}
 	return "", nil
+}
+
+// class is what a kind is called on Wikidata. An idea, such as a genre, isn't one thing of a class but a class of its own.
+type class struct {
+	ids  []string
+	idea bool
+}
+
+func (c *class) path() string {
+	if c.idea {
+		return "(wdt:P31|wdt:P279)/wdt:P279*"
+	}
+	return "wdt:P31/wdt:P279*"
+}
+
+// classOf knows the kinds that can be told apart. A thing of any other kind is left alone unless the seed says what it is.
+var classOf = func() map[string]*class {
+	out := map[string]*class{}
+	for _, x := range []struct {
+		class
+		kinds string
+	}{
+		{class{ids: []string{"Q5"}}, "person, actor, singer, director, inventor, comedian, poet, writer, producer, musician, composer, scientist, artist, rapper"},
+		{class{ids: []string{"Q11424"}}, "film"},
+		{class{ids: []string{"Q24856"}}, "film series"},
+		{class{ids: []string{"Q15416"}}, "show"},
+		{class{ids: []string{"Q21191270"}}, "episode"},
+		{class{ids: []string{"Q215380"}}, "band"},
+		{class{ids: []string{"Q2188189"}}, "song, single, recording"},
+		{class{ids: []string{"Q482994"}}, "album"},
+		{class{ids: []string{"Q571", "Q47461344"}}, "book, written work"},
+		{class{ids: []string{"Q1002697"}}, "magazine"},
+		{class{ids: []string{"Q1004"}}, "comic, manga"},
+		{class{ids: []string{"Q17558136"}}, "channel"},
+		{class{ids: []string{"Q24634210"}}, "podcast"},
+		{class{ids: []string{"Q95074"}}, "character"},
+		{class{ids: []string{"Q7397"}}, "software, free software, program, operating system"},
+		{class{ids: []string{"Q34770", "Q9143"}}, "language"},
+		{class{ids: []string{"Q7889"}}, "game"},
+		{class{ids: []string{"Q43229"}}, "company, agency, label, organisation"},
+		{class{ids: []string{"Q486972"}}, "city"},
+		{class{ids: []string{"Q2221906"}}, "place"},
+		{class{[]string{"Q34379"}, true}, "instrument"},
+		{class{[]string{"Q483394"}, true}, "genre"},
+		{class{[]string{"Q2695280"}, true}, "technique"},
+	} {
+		for _, k := range strings.Split(x.kinds, ", ") {
+			out[k] = &x.class
+		}
+	}
+	return out
+}()
+
+// alike says whether two kinds are sure to mean the same sort of thing.
+func alike(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	if a == "" || a == "thing" {
+		return false
+	}
+	return a == b || classOf[a] != nil && classOf[a] == classOf[b]
+}
+
+// here finds the place on the map of something Wikidata named: the one with the same page, or else one of the same
+// name and kind whose page isn't known yet. When there is neither it gets a place of its own.
+func here(ctx context.Context, tx *sql.Tx, q string, x name) (string, error) {
+	var at string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM nodes WHERE wd = ? LIMIT 1`, q).Scan(&at); err == nil || !errors.Is(err, sql.ErrNoRows) {
+		return at, err
+	}
+	l, err := tx.QueryContext(ctx, `SELECT id, kind FROM nodes WHERE label = ? COLLATE NOCASE AND wd = ''`, x.label)
+	if err != nil {
+		return "", err
+	}
+	defer l.Close()
+	for l.Next() {
+		var kind string
+		if err := l.Scan(&at, &kind); err != nil {
+			return "", err
+		}
+		if alike(kind, x.kind) {
+			return at, l.Err()
+		}
+	}
+	return q, l.Err()
 }
 
 // tie puts what was found about one thing on the map.
@@ -413,6 +533,9 @@ func (g *Graph) tie(ctx context.Context, id, q, about string, list []found, call
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := store.Pin(ctx, tx, id, q); err != nil {
+		return 0, err
+	}
 	now := time.Now().Unix()
 	added := 0
 	for _, f := range list {
@@ -424,13 +547,14 @@ func (g *Graph) tie(ctx context.Context, id, q, about string, list []found, call
 		if x.label == "" || dull.MatchString(x.label) {
 			continue
 		}
-		at := other
-		// The same thing may be on the map already under a name of our own.
-		_ = tx.QueryRowContext(ctx, `SELECT id FROM nodes WHERE label = ? COLLATE NOCASE LIMIT 1`, x.label).Scan(&at)
+		at, err := here(ctx, tx, other, x)
+		if err != nil {
+			return 0, err
+		}
 		if at == id {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO nodes (id, label, kind, about) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, at, x.label, cmp.Or(x.kind, "Thing"), x.about); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO nodes (id, label, kind, about, wd) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, at, x.label, cmp.Or(x.kind, "Thing"), x.about, other); err != nil {
 			return 0, err
 		}
 		from, to := id, at
@@ -445,7 +569,7 @@ func (g *Graph) tie(ctx context.Context, id, q, about string, list []found, call
 		if said > 0 {
 			continue
 		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO links (a, b, how, source, found) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, from, to, f.how, "https://www.wikidata.org/wiki/"+f.page, now)
+		r, err := tx.ExecContext(ctx, `INSERT INTO links (a, b, how, source, found) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, from, to, f.how, store.WikidataPage(f.page), now)
 		if err != nil {
 			return 0, err
 		}
@@ -461,63 +585,38 @@ func (g *Graph) tie(ctx context.Context, id, q, about string, list []found, call
 	return added, nil
 }
 
-// Facts finds a thing by its exact name and gives its text facts, such as the channel it publishes on.
-func (g *Graph) Facts(ctx context.Context, label string) (id, about string, facts map[string][]string, err error) {
-	var r struct {
-		Search []struct{ ID, Label, Description string }
+// Facts gives the text facts about a thing, such as the channel it publishes on. A thing on the map has its
+// page already; anything else is looked up by name, and gives nothing when it isn't clear which page is meant.
+func (g *Graph) Facts(ctx context.Context, id, label string) (q, about string, facts map[string][]string, err error) {
+	n, _ := g.Get(id)
+	if q = n.Wikidata; q == "" {
+		if q, err = search(ctx, label, n.Kind); err != nil {
+			return "", "", nil, err
+		}
 	}
-	if err := wd(ctx, url.Values{"action": {"wbsearchentities"}, "search": {label}, "language": {"en"}, "type": {"item"}, "limit": {"5"}}, &r); err != nil {
+	if !store.IsQ(q) {
+		return "", "", nil, nil
+	}
+	es, err := entities(ctx, []string{q}, "claims|descriptions")
+	if err != nil {
 		return "", "", nil, err
 	}
 	facts = map[string][]string{}
-	most := -1
-	for _, s := range r.Search {
-		if !strings.EqualFold(s.Label, label) || strings.Contains(s.Description, "disambiguation") {
-			continue
-		}
-		es, err := entities(ctx, []string{s.ID}, "claims")
-		if err != nil {
-			return "", "", nil, err
-		}
-		// Of several with the same name, the one the world wrote most about.
-		c := es[s.ID].Claims
-		if len(c) <= most {
-			continue
-		}
-		most = len(c)
-		id, about = s.ID, s.Description
-		clear(facts)
-		for p, l := range c {
-			for _, x := range l {
-				var v string
-				if x.Rank != "deprecated" && json.Unmarshal(x.Mainsnak.Datavalue.Value, &v) == nil && v != "" && len(facts[p]) < 2 {
-					facts[p] = append(facts[p], v)
-				}
+	for p, l := range es[q].Claims {
+		for _, x := range l {
+			var v string
+			if x.Rank != "deprecated" && json.Unmarshal(x.Mainsnak.Datavalue.Value, &v) == nil && v != "" && len(facts[p]) < 2 {
+				facts[p] = append(facts[p], v)
 			}
 		}
 	}
-	return id, about, facts, nil
+	return q, es[q].Descriptions["en"].Value, facts, nil
 }
 
 // dull are pages about Wikipedia itself, and lists.
 var dull = regexp.MustCompile(`(?i)^(?:list|category|template|portal|wikimedia|outline|timeline) (?:of|:)|filmography$|discography$|^wikimedia |, season \d+$|^season \d+$`)
 
-// fits keeps a person from being matched with a film of the same name, and the other way round.
-func fits(kind, about string) bool {
-	about = strings.ToLower(about)
-	person := false
-	for _, w := range []string{"actor", "actress", "singer", "comedian", "engineer", "musician", "director", "physicist", "scientist", "inventor", "programmer", "composer", "rapper", "writer", "person", "born"} {
-		person = person || strings.Contains(about, w)
-	}
-	switch strings.ToLower(kind) {
-	case "person", "actor", "singer", "director", "inventor", "comedian":
-		return person
-	case "film", "show", "band", "song":
-		return !person
-	}
-	return true
-}
-
+// kinds are the classes of Wikidata that have a kind of our own.
 var kinds = map[string]string{"Q5": "Person", "Q11424": "Film", "Q5398426": "Show", "Q215380": "Band", "Q188451": "Genre", "Q201658": "Genre", "Q7725634": "Book", "Q515": "City", "Q9143": "Language", "Q7397": "Software", "Q34379": "Instrument", "Q95074": "Character", "Q15632617": "Character", "Q18127": "Label", "Q482994": "Album", "Q105543609": "Song", "Q7889": "Game", "Q24856": "Film series", "Q21191270": "Episode", "Q3464665": "Season", "Q341": "Free software", "Q9135": "Operating system", "Q4830453": "Company", "Q7058673": "Game series", "Q8274": "Manga", "Q571": "Book", "Q47461344": "Written work", "Q2031291": "Album", "Q134556": "Single", "Q7366": "Song"}
 
 // Mention ties new items to the things on the map their titles and first lines name.

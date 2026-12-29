@@ -1,28 +1,13 @@
 import { Button, IconButton } from "hosanna-ui";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
 import { ago, byId, guest, headlines, mix, stations, topics } from "./data";
 import * as I from "./icons";
-import { Tune, link } from "./Post";
+import { Tune, link } from "./Card";
 import { decide, play, useStore } from "./store";
 
-/** The space beside the feed. It scrolls along until its end is in view, then stays. */
-export function Rail({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLElement>(null);
-  const [top, setTop] = useState<number>();
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const place = () => {
-      const corner = document.querySelector<HTMLElement>('.nx-stage[data-mode="mini"]');
-      setTop(Math.min(parseFloat(getComputedStyle(el).scrollMarginTop), innerHeight - el.offsetHeight - 20 - (corner ? corner.offsetHeight + 14 : 0)));
-    };
-    place();
-    // Make room when the player moves to the corner.
-    const mo = new MutationObserver(place); mo.observe(document.documentElement, { attributeFilter: ["data-mini"] });
-    const ro = new ResizeObserver(place); ro.observe(el); addEventListener("resize", place);
-    return () => { mo.disconnect(); ro.disconnect(); removeEventListener("resize", place); };
-  }, []);
-  return <aside className="nx-rail" ref={ref} style={{ top }}>{children}</aside>;
-}
+/** Boxes that stand in the last column of the grid, two rows high, with the cards flowing around them. On a
+ * phone they lie between the cards. What doesn't fit in two rows is left out, never cut through. */
+export const Beside = ({ children }: { children: ReactNode }) => <aside className="nx-beside"><div>{children}</div></aside>;
 
 /** The day's news, the same for everybody. */
 export function News() {
@@ -36,17 +21,6 @@ export function News() {
       {rest.map((i) => (
         <a key={i.id} className="nx-news__row" {...link(i)}><span><b>{i.title}</b><small>{i.site}{i.date && `, ${ago(i.date)}`}</small></span>{i.img && <img src={i.img} alt="" loading="lazy" />}</a>
       ))}
-    </section>
-  );
-}
-
-export function Songs() {
-  useStore((s) => s.rev);
-  if (!mix.length) return null;
-  return (
-    <section className="nx-box" aria-labelledby="songs-h">
-      <header><h2 id="songs-h">Songs</h2><Button size="sm" variant="secondary" startIcon={<I.Play size={15} filled />} onClick={() => play(mix[0])}>Play a mix</Button></header>
-      {mix.slice(0, 6).map((id) => <Tune key={id} item={byId[id]} />)}
     </section>
   );
 }
@@ -81,7 +55,7 @@ export function Trials() {
   );
 }
 
-/** Songs as a row of covers, for screens with no space beside the feed. */
+/** Songs as a row of covers, right across the grid. */
 export function Shelf() {
   const row = useRef<HTMLDivElement>(null);
   const now = useStore((s) => s.now);

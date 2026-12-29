@@ -1,9 +1,9 @@
 import { Button, EmptyState, Skeleton, useToast } from "hosanna-ui";
 import { useEffect, useRef, useState } from "react";
-import { By } from "./Post";
+import { By } from "./Card";
 import { Len, ListButton, Meta, MoreMenu, SaveButton, Tag, Votes, isSaid, isSound, open, playable } from "./bits";
 import { type Whole, whole } from "./ask";
-import { type Item, byId, guest, topicOf } from "./data";
+import { type Item, byId, guest, pageOf, topicOf } from "./data";
 import * as I from "./icons";
 import { PlayerSlot } from "./Stage";
 import { decide, get, play, see, set, skipSong, toggle, useStore, vote } from "./store";
@@ -122,7 +122,7 @@ export function ItemPage({ id }: { id: string }) {
   // When the mix moves on while this page is open, the page moves with it.
   const last = useRef(now);
   useEffect(() => {
-    if (last.current === id && now && now !== id && byId[now].kind !== "radio") location.replace(`#/item/${now}`);
+    if (last.current === id && now && now !== id && byId[now].kind !== "radio") location.replace(`#${pageOf(byId[now])}`);
     last.current = now;
   }, [now, id]);
   if (!item && !gone) return <main className="nx-item" aria-label="Loading"><div className="nx-item__main"><Skeleton variant="rect" height="min(56vw, 460px)" /><Skeleton variant="text" lines={3} width="70%" style={{ marginTop: 18 }} /></div></main>;

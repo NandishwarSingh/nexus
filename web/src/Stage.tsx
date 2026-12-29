@@ -2,7 +2,7 @@ import { IconButton } from "hosanna-ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isSound, openly } from "./bits";
 import { whole } from "./ask";
-import { byId } from "./data";
+import { byId, pageOf } from "./data";
 import * as I from "./icons";
 import { shelf } from "./lib";
 import { get, next, over, play, set, stop, useStore } from "./store";
@@ -308,7 +308,7 @@ export function Stage() {
       <div className="nx-stage__media">{it.yt ? <YouTube id={it.yt} img={it.img} /> : <Own key={isSound(it) ? "sound" : it.id} id={it.id} />}{starting && !mini && <p className="nx-starting" role="status">Starting</p>}{ended && !isSound(it) && <Then />}</div>
       {mini && (
         <div className="nx-stage__bar">
-          <a className="nx-stage__title" href={`#/item/${it.id}`}><strong>{it.title}</strong><span>{starting ? "Starting" : it.by}</span></a>
+          <a className="nx-stage__title" href={`#${pageOf(it)}`}><strong>{it.title}</strong><span>{starting ? "Starting" : it.by}</span></a>
           <IconButton size="sm" variant="ghost" label={playing ? "Pause" : "Play"} icon={playing ? <I.Pause /> : <I.Play />} onClick={() => set({ playing: !playing })} />
           {queue.length > 0 && <IconButton size="sm" variant="ghost" label="Next" icon={<I.Next />} onClick={() => next()} />}
           <IconButton size="sm" variant="ghost" label="Close player" icon={<I.Close />} onClick={stop} />

@@ -25,6 +25,8 @@ export interface Item {
   w?: number; h?: number;
   /** This one stands for several of the same maker, such as the songs of one album. */
   bundle?: { name?: string; n: number; with?: number };
+  /** A video among the study posts. The hub has no item for it. */
+  study?: true;
   /** The goal it helps with, and how. */
   aim?: { id: number; what: string; help?: string };
 }
@@ -34,7 +36,7 @@ export interface Marks { votes: Record<string, "up" | "down" | undefined>; saved
 export interface Vault { open: boolean; password: boolean; board: boolean; here?: boolean }
 export interface Boot {
   topics: Topic[]; headlines: Item[]; mix: Item[]; stations: Item[]; feed: { name: string; items: Item[] };
-  marks: Marks; vault: Vault; claude: boolean; map: { nodes: number; links: number }; at: string;
+  marks: Marks; vault: Vault; claude: boolean; study: boolean; map: { nodes: number; links: number }; at: string;
 }
 /** What the phone keeps to open with. It's put on screen before the hub has said anything. */
 interface Kept extends Omit<Boot, "marks" | "map"> {
@@ -60,6 +62,8 @@ export let labels: Record<string, string> = {};
 export const learnLabels = (m?: Record<string, string>) => { if (m) labels = { ...labels, ...m }; };
 
 export const LIBRARY: Topic = { id: "library", name: "My library", about: "Films, series and songs you uploaded.", img: "/icons/blank.svg", node: "", slot: "like", because: "", sources: [], count: 0 };
+/** Its own page. */
+export const pageOf = (i: Item) => `/${i.study ? "learn" : "item"}/${i.id}`;
 export const topicOf = (id: string) => topics.find((t) => t.id === id) ?? LIBRARY;
 
 function put(b: Pick<Boot, "topics" | "headlines" | "mix" | "stations">) {
@@ -81,8 +85,8 @@ async function write(k: Kept) {
 }
 async function keep(b: Boot, reel: Reel, used: boolean) {
   if (guest || !("caches" in window)) return;
-  const { topics, headlines, mix, stations, feed, vault, claude, at } = b;
-  await write({ topics, headlines, mix: open(mix), stations, feed: { name: feed.name, items: open(feed.items) }, vault: { open: vault.open, password: vault.password, board: vault.board }, claude, at, used, reel: { name: reel.name, items: open(reel.items) } });
+  const { topics, headlines, mix, stations, feed, vault, claude, study, at } = b;
+  await write({ topics, headlines, mix: open(mix), stations, feed: { name: feed.name, items: open(feed.items) }, vault: { open: vault.open, password: vault.password, board: vault.board }, claude, study, at, used, reel: { name: reel.name, items: open(reel.items) } });
 }
 
 /** What the phone has, for the moment before the hub answers. */

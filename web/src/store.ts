@@ -11,6 +11,8 @@ export interface State extends Marks {
   at: string;
   vault: Vault;
   claude: boolean;
+  /** There are study posts, so home has more than one way to look. */
+  study: boolean;
   feed: { name: string; ids: string[]; more: boolean; loading: boolean };
   now: string | null;
   playing: boolean;
@@ -29,7 +31,7 @@ export interface State extends Marks {
   top: { vault: Vault; away: boolean; at: string; stale: boolean };
 }
 let state: State = {
-  phase: "loading", problem: "", away: false, at: "", votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {}, vault: { open: false, password: false, board: false }, claude: false,
+  phase: "loading", problem: "", away: false, at: "", votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {}, vault: { open: false, password: false, board: false }, claude: false, study: false,
   feed: { name: "", ids: [], more: true, loading: false }, now: null, playing: false, starting: false, queue: [], ended: false, full: false, listing: null, rev: 0, top: { vault: { open: true, password: true, board: false }, away: false, at: "", stale: false },
 };
 const subs = new Set<() => void>();
@@ -46,10 +48,13 @@ export function useStore<T>(pick: (s: State) => T): T {
 /* Something the owner should know that no page asked for, such as a like that couldn't be kept. */
 let say: (text: string) => void = () => {};
 export const onSay = (f: (text: string) => void) => { say = f; };
-const fail = (e: unknown) => {
+export const fail = (e: unknown) => {
   const x = e as Refused;
   if (x.locked) { set({ vault: { ...state.vault, open: false } }); say("Your vault is locked, so that wasn't kept. Unlock it first."); } else say(x.message);
 };
+
+/** Whether anything tapped now ends up in the vault. */
+export const canKeep = () => state.vault.open && !state.away;
 
 /* -------------------------------------------------------------------- feed -- */
 
@@ -59,7 +64,7 @@ let waiting: Boot | null = null;
 
 function take(b: Boot) {
   waiting = null;
-  set({ phase: "ready", problem: "", away: false, at: b.at, ...b.marks, vault: b.vault, claude: b.claude, feed: list(b), rev: state.rev + 1 });
+  set({ phase: "ready", problem: "", away: false, at: b.at, ...b.marks, vault: b.vault, claude: b.claude, study: b.study, feed: list(b), rev: state.rev + 1 });
 }
 
 /** The Scroll page starts with these. */
@@ -72,7 +77,7 @@ async function open() {
   if (!had || state.phase !== "loading") return;
   reel.first = had.reel;
   const b = had.boot;
-  set({ phase: "ready", at: b.at, vault: b.vault, claude: b.claude, feed: list(b), rev: state.rev + 1 });
+  set({ phase: "ready", at: b.at, vault: b.vault, claude: b.claude, study: !!b.study, feed: list(b), rev: state.rev + 1 });
   usedUp();
   return had;
 }
@@ -93,7 +98,7 @@ export async function load() {
     if (!same && untouched() && state.feed.name === begun) return take({ ...b, marks });
     learn(b.feed.items);
     waiting = same ? null : b;
-    set({ away: false, ...marks, vault: b.vault, claude: b.claude, at: b.at, rev: state.rev + 1 });
+    set({ away: false, ...marks, vault: b.vault, claude: b.claude, study: b.study, at: b.at, rev: state.rev + 1 });
     if (!same) set({ top: { ...state.top, stale: true } });
   } catch (e) {
     if (state.phase !== "ready") {
@@ -174,7 +179,11 @@ export function decide(topic: string, k: "keep" | "later" | undefined) {
   const next = k === "keep" ? [...without(followed, topic), topic] : without(followed, topic);
   change({ kept: { ...kept, [topic]: k }, followed: next }, { kept, followed }, () => api("PATCH", `topics/${topic}`, { kept: k ?? "" }));
 }
+/** A study video says what it was in its own way. */
+let learnt: (id: string) => void = () => {};
+export const onLearnt = (f: typeof learnt) => { learnt = f; };
 export function see(id: string) {
+  if (byId[id]?.study) return learnt(id);
   if (state.seen[0] === id) return;
   set({ seen: [id, ...without(state.seen, id)] });
   if (state.vault.open && !state.away) api("PUT", `marks/${id}/seen`).catch(() => {});
@@ -188,9 +197,11 @@ function mixFrom(id: string) {
   const turned = at < 0 ? mix : [...mix.slice(at + 1), ...mix.slice(0, at)];
   return turned.filter((x) => x !== id && state.votes[x] !== "down");
 }
-/** Your own albums and series play on in their own order. The library fills this in. */
-let after: (id: string) => string[] | null = () => null;
-export const onAfter = (f: typeof after) => { after = f; };
+/** Your own albums and series play on in their own order, and so do study videos. Each of them adds its own here. */
+type After = (id: string) => string[] | null;
+const afters: After[] = [];
+const after: After = (id) => { for (const f of afters) { const l = f(id); if (l) return l; } return null; };
+export const onAfter = (f: After) => { afters.push(f); };
 
 /** Something else follows these by itself. After a podcast or a station there is silence. */
 const goesOn = (id: string) => ["song", "video", "film", "episode", "short"].includes(byId[id].kind) || (byId[id].kind === "post" && !!byId[id].src);

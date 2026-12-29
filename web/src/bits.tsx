@@ -1,6 +1,6 @@
 import { IconButton, Menu, MenuItem, MenuSeparator, useToast } from "hosanna-ui";
 import { type ReactNode } from "react";
-import { type Item, ago, byId, guest, kindName, short, topicOf } from "./data";
+import { type Item, ago, byId, guest, kindName, pageOf, short, topicOf } from "./data";
 import * as I from "./icons";
 import { go } from "./route";
 import { quiet } from "./lib";
@@ -13,7 +13,7 @@ export const openly = (i: Item) => (i.src?.includes(".m3u8") ? "anonymous" as co
 /** A post that is all text, as on Mastodon: its title is only its first line. On Reddit the title is written apart. */
 export const isSaid = (i: Item) => i.kind === "post" && !!i.text && i.net !== "Reddit" && i.net !== "Lemmy";
 export const playable = (i: Item) => !!(i.yt || i.src) && i.kind !== "program" && i.kind !== "picture";
-export function open(i: Item) { if (playable(i)) play(i.id); go(`/item/${i.id}`); }
+export function open(i: Item) { if (playable(i)) play(i.id); go(pageOf(i)); }
 
 export function useVote(id: string) {
   const v = useStore((s) => s.votes[id]);

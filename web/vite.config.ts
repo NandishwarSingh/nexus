@@ -23,5 +23,5 @@ function shell(): Plugin {
 export default defineConfig({
   plugins: [react(), shell()],
   build: { outDir: out, emptyOutDir: true, assetsInlineLimit: 0 },
-  server: { port: 5253, strictPort: true, proxy: Object.fromEntries(["/api", "/img", "/art", "/media", "/file", "/radio"].map((p) => [p, hub])) },
+  server: { port: 5253, strictPort: true, proxy: Object.fromEntries(["/api", "/img", "/art", "/media", "/file", "/radio", "/study"].map((p) => [p, hub])) },
 });

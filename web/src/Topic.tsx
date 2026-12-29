@@ -5,9 +5,8 @@ import { byId, guest, learnLabels, topics } from "./data";
 import { Ghosts } from "./Home";
 import { useEnd, useList } from "./list";
 import type { MapPart } from "./Map";
-import { Post } from "./Post";
+import { Card } from "./Card";
 import { decide, toggle, useStore } from "./store";
-
 
 export function TopicPage({ id }: { id: string }) {
   const t = topics.find((x) => x.id === id);
@@ -22,7 +21,9 @@ export function TopicPage({ id }: { id: string }) {
     if (!t?.node) return;
     read<MapPart>(`map/${t.node}?n=10`).then((m) => {
       const name = Object.fromEntries(m.nodes.map((n) => [n.id, n.label])); learnLabels(name);
-      setNear(m.links.filter((l) => l.a === t.node || l.b === t.node).map((l) => ({ to: l.a === t.node ? l.b : l.a, how: l.how })).map((l) => ({ ...l, name: name[l.to] })));
+      const ways = new Map<string, string[]>();
+      for (const l of m.links) if (l.a === t.node || l.b === t.node) { const to = l.a === t.node ? l.b : l.a; ways.set(to, [...new Set([...(ways.get(to) ?? []), l.how])]); }
+      setNear([...ways].map(([to, how]) => ({ to, how: how.join(", "), name: name[to] })));
     }).catch(() => {});
   }, [t?.node]);
   if (!t) return <main className="nx-page"><EmptyState title="No such topic" description="It may have been let go." action={{ label: "Back to home", onClick: () => { location.hash = "/"; } }} /></main>;
@@ -43,7 +44,8 @@ export function TopicPage({ id }: { id: string }) {
       <div className="nx-topic__cols">
         <div>
           <Tabs value={sort} onValueChange={setSort}><TabList aria-label="Sort"><Tab value="best">Best</Tab><Tab value="new">New</Tab><Tab value="top">Top</Tab></TabList></Tabs>
-          <div className="nx-feed">{list.ids.map((i) => <Post key={i} item={byId[i]} inTopic />)}{list.loading && <Ghosts n={list.ids.length ? 1 : 2} />}{list.more ? <div ref={end} /> : !list.loading && !list.ids.length && <p className="nx-quiet nx-pad">{list.problem || "Nothing from it yet. It is asked every few hours."}</p>}</div>
+          <div className="nx-wall"><div className="nx-cards">{list.ids.map((i) => <Card key={i} item={byId[i]} />)}{list.loading && <Ghosts n={list.ids.length ? 2 : 4} />}</div>
+          {list.more ? <div ref={end} /> : !list.loading && !list.ids.length && <p className="nx-quiet nx-pad">{list.problem || "Nothing from it yet. It is asked every few hours."}</p>}</div>
         </div>
         <aside>
           {near.length > 0 && <section><h2>Leads to</h2>

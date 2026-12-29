@@ -13,6 +13,8 @@ import type { Link, Node } from "./Map";
 import { go } from "./route";
 import { tasks, start } from "./send";
 import { get, set, toggle, useStore } from "./store";
+import { StudyRow } from "./study/Cards";
+import { find, useStudy } from "./study/data";
 import { LookFor, Path } from "./Thread";
 
 /* ---------------------------------------------------------------- search -- */
@@ -40,7 +42,8 @@ export function SearchPage({ q }: { q: string }) {
     return () => { on = false; };
   }, [q]);
   const names = useMemo(() => [...new Set(feed.map((i) => byId[i]).filter((i) => i && !i.lib).map((i) => topicOf(i.topic).name))].slice(0, 5), [feed]);
-  const none = r && !r.items?.length && !r.own?.length && !r.files?.length && !r.nodes?.length && !r.path?.nodes;
+  const posts = useStudy((s) => s.posts), learning = useMemo(() => find(q).slice(0, 6), [q, posts]);
+  const none = r && !learning.length && !r.items?.length && !r.own?.length && !r.files?.length && !r.nodes?.length && !r.path?.nodes;
   const list = (title: string, l?: Item[] | null) => !!l?.length && <section className="nx-list"><h2>{title}</h2>{l.map((i) => <Row key={i.id} item={byId[i.id]} />)}</section>;
   return (
     <main className="nx-page">
@@ -56,6 +59,7 @@ export function SearchPage({ q }: { q: string }) {
         </section>
       )}
       {!!r?.nodes?.length && !r.path && <section className="nx-spots"><h2>{guest ? "On the map" : "On your map"}</h2><div className="nx-map__do">{r.nodes.map((n) => <Button key={n.id} size="sm" variant="secondary" onClick={() => go(`/map/${encodeURIComponent(n.id)}`)}>{n.label}</Button>)}</div></section>}
+      {learning.length > 0 && <section className="nx-list"><h2>To study</h2>{learning.map((p) => <StudyRow key={p.id} post={p} ids={learning.map((x) => x.id)} />)}</section>}
       {list("In your library", r?.own)}
       {!!r?.files?.length && <section className="nx-list"><h2>In your files and chats</h2><ul className="nx-hits">{r.files.map((h) => <li key={h.doc + h.n}><button type="button" onClick={() => go(`/file/${h.doc}?at=${h.n}`)}><small>{h.title}, {h.label}</small><p><Snip text={h.snip} /></p></button></li>)}</ul></section>}
       {r?.locked && <p className="nx-quiet nx-pad"><a className="nx-under" href="#/lock">Unlock</a> to search inside your files and chats too.</p>}

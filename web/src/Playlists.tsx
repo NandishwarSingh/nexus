@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, read } from "./api";
 import { type Item, byId, guest, learn } from "./data";
 import * as I from "./icons";
-import { Tune } from "./Post";
+import { Frame, Tune } from "./Card";
 import { go } from "./route";
 import { get, playAll, set, useStore } from "./store";
 
@@ -46,7 +46,7 @@ const start = async (l: List, shuffled = false) => {
   if (ids.length) playAll(ids);
 };
 
-/** A mix or a playlist between two posts of the feed. */
+/** A mix or a playlist among the cards of the feed. */
 export function ListCard({ at }: { at: number }) {
   const { lists, mixes } = useLists();
   const { toast } = useToast();
@@ -55,20 +55,16 @@ export function ListCard({ at }: { at: number }) {
   for (let k = 0; k < Math.max(lists.length, mixes.length); k++) { if (mixes[k]) all.push(mixes[k]); if (lists[k]?.n) all.push(lists[k]); }
   const l = all[at];
   if (!l) return null;
-  const songs = l.songs?.map((s) => byId[s.id]) ?? [];
   const keep = async () => {
     try { const p = await api<List>("POST", "playlists", { Name: l.name, Items: l.songs?.map((s) => s.id) }); void fetchLists(); toast({ title: "Saved as a playlist", description: l.name, action: { label: "Open", onClick: () => go(`/list/${p.id}`) } }); }
     catch (e) { toast({ title: "It wasn't saved", description: (e as Error).message }); }
   };
   return (
-    <article className="nx-mix" aria-label={l.name}>
-      <header>
-        <a href={`#/list/${l.id}`} aria-label={`Open ${l.name}`}><Cover list={l} /></a>
-        <div><small>{isMix(l.id) ? "Mix for today" : "Your playlist"}</small><h3><a href={`#/list/${l.id}`}>{l.name}</a></h3><p>{facts(l)}</p>
-          <span><Button size="sm" variant="primary" startIcon={<I.Play size={15} filled />} onClick={() => void start(l)}>Play</Button>
-            {isMix(l.id) && !guest ? <Button size="sm" variant="ghost" onClick={() => void keep()}>Keep it</Button> : <Button size="sm" variant="ghost" onClick={() => void start(l, true)}>Shuffle</Button>}</span></div>
-      </header>
-      {songs.length > 0 && <div className="nx-mix__songs">{songs.slice(0, 4).map((s, k) => <Tune key={s.id} item={s} onPlay={() => playAll(songs.slice(k).map((x) => x.id))} />)}</div>}
+    <article className="nx-card" data-kind="list">
+      <Frame picture={<div className="nx-pic"><Cover list={l} /><span className="nx-len"><I.List size={14} />{l.n}</span><span className="nx-pic__go"><I.Play size={22} filled /></span><button type="button" className="nx-pic__tap" aria-label={`Play ${l.name}`} onClick={() => void start(l)} /></div>}
+        mark={<span className="nx-sign nx-sign--plain"><I.Note size={20} /></span>} title={<a href={`#/list/${l.id}`}>{l.name}</a>}
+        lines={[isMix(l.id) ? "Mix for today" : "Your playlist", facts(l)]}
+        acts={<><button type="button" className="nx-act" onClick={() => void start(l, true)}>Shuffle</button>{isMix(l.id) && !guest && <button type="button" className="nx-act" onClick={() => void keep()}>Keep it</button>}</>} />
     </article>
   );
 }

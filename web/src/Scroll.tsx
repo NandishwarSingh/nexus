@@ -5,7 +5,7 @@ import { read } from "./api";
 import { MoreMenu, SaveButton, Tag, isSaid, openly, useVote } from "./bits";
 import { type Item, ago, byId, guest, learn, short, topicOf } from "./data";
 import * as I from "./icons";
-import { Face } from "./Post";
+import { Face } from "./Card";
 import { go } from "./route";
 import { loadApi } from "./Stage";
 import { reel, show, stop, useStore } from "./store";
@@ -27,6 +27,10 @@ const held = { name: "", ids: [] as string[], more: true, at: 0 };
 const dead = new Set<string>();
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SOUND = "nexus-scroll-sound";
+/** On a phone YouTube darkens a video for four seconds and puts its own button on it, whenever one starts from
+ * standing still or jumps. Changing the speed doesn't do that. So there the next one doesn't wait standing
+ * still: it creeps along silently from its start, and only goes back when it has crept too far. */
+const CREEPS = /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent), SLOWLY = 0.25, TOO_FAR = 3.5;
 
 async function fetchMore() {
   const r = await read<{ name: string; items: Item[] | null }>(`reel?name=${held.name}&at=${held.ids.length}&n=12`);
@@ -46,6 +50,8 @@ interface Live {
   live: boolean;
   /** The finger is on its way to it. It runs already, without sound. */
   next: boolean;
+  /** It's the one after the one on screen. */
+  after: boolean;
   /** It may load, because those before it have. */
   load: boolean;
   sound: boolean; paused: boolean;
@@ -53,6 +59,8 @@ interface Live {
 }
 /** Every player there is. The tap that turns the sound on has to reach all of them, or the next video would be silent. */
 const players = new Set<{ allow(): void }>();
+
+const creeps = (s: Live) => CREEPS && s.after && s.load && !s.next && !s.live && !s.paused;
 
 /** Shorts. YouTube's own player, without its buttons: ours lie on top. */
 function Tube(now: Live) {
@@ -86,8 +94,10 @@ function Tube(now: Live) {
       p.mute(); p.loadVideoById(want);
       return;
     }
+    if (creeps(s)) { p.mute(); p.setPlaybackRate(SLOWLY); if (p.getPlayerState() !== 1) p.playVideo(); return; }
     if (!(s.live || s.next) || s.paused) { p.pauseVideo(); if (!s.live) p.mute(); return; }
-    p.playVideo();
+    if (CREEPS) p.setPlaybackRate(1);
+    if (p.getPlayerState() !== 1) p.playVideo();
     if (p.getPlayerState() === 1) up();
   }, []);
   useEffect(() => { if (wanted) setMade(true); }, [wanted]);
@@ -113,6 +123,7 @@ function Tube(now: Live) {
             clearTimeout(slow.current); s.onReady(id);
             // While it's muted YouTube writes the words underneath, where ours are.
             try { p.unloadModule("captions"); } catch { /* it has none */ }
+            if (creeps(s)) return p.setPlaybackRate(SLOWLY);
             // It has begun to load. One that isn't on screen yet waits right there.
             if (!(s.live || s.next) || s.paused) return p.pauseVideo();
             up();
@@ -123,7 +134,13 @@ function Tube(now: Live) {
     });
     return () => { gone = true; players.delete(one); clearTimeout(check.current); clearTimeout(slow.current); player.current?.destroy?.(); player.current = null; ready.current = false; };
   }, [made]);
-  useEffect(settle, [id, now.live, now.next, now.load, now.paused]);
+  useEffect(settle, [id, now.live, now.next, now.after, now.load, now.paused]);
+  const creeping = creeps(now) && !!id;
+  useEffect(() => {
+    if (!creeping) return;
+    const t = window.setInterval(() => { const p = player.current; if (ready.current && mine.current === id && p.getCurrentTime() > TOO_FAR) p.seekTo(0); }, 500);
+    return () => clearInterval(t);
+  }, [creeping, id]);
   // Sound only comes on once it runs: a video that isn't allowed to be heard wouldn't start at all.
   useEffect(() => { const p = player.current; if (!ready.current || !now.live) return; if (!now.sound) p.mute(); else if (p.getPlayerState() === 1) up(); }, [now.sound, now.live]);
   useEffect(() => {
@@ -306,7 +323,7 @@ export function ScrollPage({ on: open }: { on: boolean }) {
     const n = from + ((((k - from) % PLAYERS) + PLAYERS) % PLAYERS), i = list[n] as Item | undefined;
     // The one on screen loads first, then those after it together. While the page is closed only that one does.
     const load = n <= here || (open && !!item && !!ready[item.id]);
-    return { k, n, i, load, live: open && n === here, soon: open && n === next && n !== here };
+    return { k, n, i, load, live: open && n === here, soon: open && n === next && n !== here, after: open && n === here + 1 };
   });
   return (
     <div className="nx-scroll" data-open={open || undefined} inert={!open} aria-hidden={!open || undefined}>
@@ -326,8 +343,8 @@ export function ScrollPage({ on: open }: { on: boolean }) {
           </section>
         ))}
         {/* One that waits lies unseen in the middle of the screen: a browser may not load what's out of view. */}
-        {turns.map(({ k, n, i, load, live, soon }) => {
-          const props = { item: i, live, next: soon, load, sound, paused, ...calls };
+        {turns.map(({ k, n, i, load, live, soon, after }) => {
+          const props = { item: i, live, next: soon, after, load, sound, paused, ...calls };
           return (
             <div key={k} className="nx-reel__live" style={{ top: `${(soon ? n : here) * 100}%` }} data-playing={((live || soon) && !!i && on.includes(i.id) && !failed.includes(i.id)) || undefined}>
               <div className="nx-reel__frame" data-wide={(i && wide(i)) || undefined}><Tube {...props} /><Clip {...props} /></div>

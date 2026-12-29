@@ -147,3 +147,86 @@ func TestNothingSlipsInUnreadAfterARestart(t *testing.T) {
 		d.Close()
 	}
 }
+
+func TestShortsAreJudgedByThemselves(t *testing.T) {
+	now := time.Now()
+	short := func(title string, days float64, views, likes int64) Item {
+		at := now.Add(-time.Duration(days * 24 * float64(time.Hour))).Unix()
+		return Item{Kind: "short", YT: "x", Title: title, Views: views, Likes: likes, Date: at, Added: at}
+	}
+	channel := Source{URL: "https://www.youtube.com/feeds/videos.xml?channel_id=UCboats"}
+	best := Source{URL: "https://www.youtube.com/feeds/videos.xml?playlist_id=UUPSboats"}
+	usual := Usual{views: 9e6, likes: 4e5, rate: 0.04, age: 400}
+	for _, c := range []struct {
+		name    string
+		i       Item
+		s       Source
+		opinion string
+		want    int
+		why     string
+	}{
+		{"tags are how it's found", short("Sinking a boat #boats #sea #shorts", 9, 9e6, 4e5), channel, "yes", in, ""},
+		{"an advert that says thanks", short("I got dressed by machine! Thanks @boatbeds for the bed", 900, 9e6, 4e5), best, "", out, "It's an advert"},
+		{"a book to buy", short("Buy the Boat Men book for Christmas", 900, 9e6, 4e5), best, "", out, "It's an advert"},
+		{"a film to come", short("Out of a Flood - In Theaters January 29th", 900, 9e6, 4e5), best, "", out, "It only announces something"},
+		{"a book in a story", short("The boating book works on Sheldon!", 900, 9e6, 4e5), best, "", in, ""},
+		{"an advert says so in its tags", short("My new boat #boatpartner", 9, 9e6, 4e5), channel, "yes", out, "It's an advert"},
+		{"nobody has read it yet", short("Sinking a boat", 0.1, 9e6, 4e5), channel, "", wait, "Not read yet"},
+		{"a channel's best needs no reader", short("Sinking a boat", 0.1, 9e6, 4e5), best, "", in, ""},
+		{"nor the likes, which some hide", short("Sinking a boat", 900, 8e5, 0), best, "", in, ""},
+		{"the best of a channel nobody watches", short("Sinking a boat", 900, 90, 4), best, "", out, "Few people watched it"},
+		{"thrown out by the owner", short("Sinking a boat", 900, 9e6, 4e5), best, "Seen too often", out, "Seen too often"},
+		{"an advert, however many saw it", short("40% off my boat book", 900, 9e6, 4e5), best, "", out, "It's an advert"},
+	} {
+		if got, why := judge(c.i, c.s, usual, c.opinion, true, now); got != c.want || why != c.why {
+			t.Errorf("%s: %d %q, want %d %q", c.name, got, why, c.want, c.why)
+		}
+	}
+}
+
+func TestAChannelsBestIsTakenOver(t *testing.T) {
+	ctx := context.Background()
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for _, q := range []string{
+		`INSERT INTO topics (id, name, slot, since, weight) VALUES ('sea', 'Sea', 'like', 0, 1), ('fun', 'Fun', 'like', 0, 1)`,
+		`INSERT INTO sources (id, kind, url, title, topic, every, since) VALUES (1, 'youtube', 'https://a.example/?channel_id=UCboats', 'Boats', 'sea', 60, 0), (2, 'youtube', 'https://a.example/?playlist_id=UUPSboats', 'Boats, best', 'fun', 60, 0)`,
+	} {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Asks.Store(true)
+	for k, id := range []string{"a", "b"} {
+		if _, err := d.Put(ctx, Item{Source: sql.NullInt64{Int64: 1, Valid: true}, Topic: "sea", Kind: "short", YT: id, Title: "Sinking boat " + id, URL: "https://youtube.com/shorts/" + id, Views: 9e6, Likes: 4e5, Date: time.Now().Unix() - int64(k)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE items SET opinion = 'Not about the sea'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Judge(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := d.Sources(ctx, `WHERE id = 2`)
+	if err := d.Adopt(ctx, l[0], "https://youtube.com/shorts/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Judge(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.Items(ctx, `WHERE 1 = 1 ORDER BY id`)
+	if err != nil || len(got) != 1 || got[0].YT != "a" || got[0].Topic != "fun" {
+		t.Fatalf("in: %+v, %v", got, err)
+	}
+	// What a channel's viewers chose isn't put before the reader.
+	if _, err := d.ExecContext(ctx, `UPDATE items SET opinion = '', added = unixepoch(), refused = 'Not read yet', fit = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := d.Unread(ctx, 9); err != nil || len(l) != 1 || l[0].YT != "b" {
+		t.Errorf("to be read: %+v, %v", l, err)
+	}
+}

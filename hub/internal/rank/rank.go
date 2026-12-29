@@ -35,6 +35,8 @@ type Thing struct {
 	Aim bool
 	// Weight is how much of its topic was asked for, 0 counts as 1.
 	Weight float64
+	// Apart is how many others come before the same source may again, as long as there are others.
+	Apart int
 }
 
 // Taste is what's known about the owner. It is empty while the vault is locked.
@@ -47,6 +49,8 @@ type Taste struct {
 	Item map[string]float64
 	// Aims is how many of every ten places should go to something that helps with a goal.
 	Aims int
+	// Late is who made the last things that came before these, the latest at the end.
+	Late []string
 }
 
 func weight(m map[string]float64, k string) float64 {
@@ -119,9 +123,10 @@ const onePlace = 3
 // near is how many of a topic's best are looked at for one place.
 const near = 40
 
-// Few things help with a goal, so for those the whole topic is looked through.
-func depth(aim bool) int {
-	if aim {
+// Few things help with a goal, so for those the whole topic is looked through. So it is when a maker has
+// to wait, or the best forty would soon all be by the same few.
+func depth(aim bool, l []scored) int {
+	if aim || len(l) > 0 && l[0].Apart > 0 {
 		return math.MaxInt
 	}
 	return near
@@ -130,6 +135,8 @@ func depth(aim bool) int {
 type try struct {
 	slot string
 	aim  bool
+	// again lets a maker come back before the others have had their turn.
+	again bool
 }
 
 // Mix picks n things. A slot that runs dry leaves its place empty: fewer cards, never more of something else.
@@ -137,6 +144,7 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	r := rand.New(rand.NewPCG(seed, 7))
 	by := map[string]map[string][]scored{}
 	var again []scored
+	apart := slices.ContainsFunc(pool, func(t Thing) bool { return t.Apart > 0 })
 	for _, t := range pool {
 		if t.Again {
 			again = append(again, scored{t, Score(t, taste, now, r)})
@@ -170,10 +178,10 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 	}
 	var out []Thing
 	sources, kinds, places := map[string]int{}, map[string]int{}, map[string]int{}
-	lastNew := ""
+	lastNew, late := "", slices.Clone(taste.Late)
 	own, back := 0, false
 	slices.SortFunc(again, func(a, b scored) int { return cmp.Or(cmp.Compare(b.s, a.s), strings.Compare(a.ID, b.ID)) })
-	pick := func(slot string, aim bool) (from string, at int) {
+	pick := func(slot string, aim, again bool) (from string, at int) {
 		best := -1.0
 		at = -1
 		for _, topic := range order[slot] {
@@ -184,8 +192,11 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 			}
 			// The further a topic is behind its share, the harder it pulls.
 			pull := math.Exp(2 * (behind[slot][topic] + shares[slot][topic]))
-			for i, t := range list[:min(len(list), depth(aim))] {
+			for i, t := range list[:min(len(list), depth(aim, list))] {
 				if aim && !t.Aim {
+					continue
+				}
+				if !again && t.Apart > 0 && slices.Contains(late[max(0, len(late)-t.Apart):], t.Source) {
 					continue
 				}
 				s := t.s * pull
@@ -231,19 +242,23 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 		if slot == Like && k%10 > 0 && !back && len(again) > 0 && (len(out) == 0 || out[len(out)-1].Kind != "song") {
 			t := again[0].Thing
 			again, back = again[1:], true
-			out = append(out, t)
+			out, late = append(out, t), append(late, t.Source)
 			sources[t.Source]++
 			kinds[group(t.Kind)]++
 			continue
 		}
 		from, at := "", -1
 		// A place for a goal takes what helps from its own slot, then from any other, then whatever is there.
-		tries := []try{{slot, false}}
+		tries := []try{{slot: slot, again: true}}
 		if aimed(k, taste.Aims) {
-			tries = []try{{slot, true}, {Like, true}, {Surprise, true}, {New, true}, {slot, false}}
+			tries = []try{{slot, true, true}, {Like, true, true}, {Surprise, true, true}, {New, true, true}, {slot, false, true}}
+		}
+		// Where makers wait their turn, someone new from another kind of place comes before the same one again.
+		if apart {
+			tries = []try{{slot: slot}, {slot: Like}, {slot: New}, {slot: Surprise}, {slot: slot, again: true}}
 		}
 		for _, x := range tries {
-			if from, at = pick(x.slot, x.aim); at >= 0 {
+			if from, at = pick(x.slot, x.aim, x.again); at >= 0 {
 				slot = x.slot
 				break
 			}
@@ -257,7 +272,7 @@ func Mix(pool []Thing, taste Taste, n int, now time.Time, seed uint64) []Thing {
 			behind[slot][topic] += x
 		}
 		behind[slot][from]--
-		out = append(out, t)
+		out, late = append(out, t), append(late, t.Source)
 		sources[t.Source]++
 		kinds[group(t.Kind)]++
 		places[t.Place]++

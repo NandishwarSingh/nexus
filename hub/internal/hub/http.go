@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -69,9 +70,41 @@ func (f failure) Error() string { return f.text }
 func bad(text string) error { return failure{http.StatusBadRequest, text} }
 
 func reply(w http.ResponseWriter, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	return json.NewEncoder(w).Encode(v)
+	if a, ok := w.(answer); ok && a.packed && len(b) > 1400 {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Vary", "Accept-Encoding")
+		b = pack(b, gzip.BestSpeed)
+	}
+	_, _ = w.Write(b)
+	return nil
+}
+
+// answer is where a reply goes, and whether whoever asked can take it packed.
+type answer struct {
+	http.ResponseWriter
+	packed bool
+}
+
+func (a answer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// ReadFrom keeps files going straight from the disk to the network.
+func (a answer) ReadFrom(r io.Reader) (int64, error) { return io.Copy(a.ResponseWriter, r) }
+
+func unpacks(r *http.Request) bool { return strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") }
+
+func pack(b []byte, level int) []byte {
+	var out bytes.Buffer
+	z, _ := gzip.NewWriterLevel(&out, level)
+	_, _ = z.Write(b)
+	_ = z.Close()
+	return out.Bytes()
 }
 
 func read(w http.ResponseWriter, r *http.Request, v any) error {
@@ -95,7 +128,7 @@ const policy = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.c
 func (h *Hub) onto(mux *http.ServeMux) route2 {
 	return func(pattern string, f func(http.ResponseWriter, *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			err := f(w, r)
+			err := f(answer{w, unpacks(r)}, r)
 			if err == nil {
 				return
 			}
@@ -184,6 +217,8 @@ var notPages = regexp.MustCompile(`^(?:api|assets|img|copy|media|art|file|radio|
 
 // app serves the built web app. Every page is the same document, files with a hash in their name never change.
 func (h *Hub) app(files fs.FS) http.HandlerFunc {
+	// The files never change while the hub runs, so each is packed once, as small as it gets.
+	var packed sync.Map
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "not here", http.StatusMethodNotAllowed)
@@ -214,9 +249,31 @@ func (h *Hub) app(files fs.FS) http.HandlerFunc {
 			_, _ = w.Write(bytes.Replace(b, []byte("<html "), []byte("<html data-guest "), 1))
 			return
 		}
+		if kind := texts[filepath.Ext(name)]; kind != "" && unpacks(r) {
+			b, ok := packed.Load(name)
+			if !ok {
+				whole, err := fs.ReadFile(files, name)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				b, _ = packed.LoadOrStore(name, pack(whole, gzip.BestCompression))
+			}
+			w.Header().Set("Content-Type", kind)
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("Vary", "Accept-Encoding")
+			w.Header().Set("Content-Length", strconv.Itoa(len(b.([]byte))))
+			if r.Method == http.MethodGet {
+				_, _ = w.Write(b.([]byte))
+			}
+			return
+		}
 		http.ServeFileFS(w, r, files, name)
 	}
 }
+
+// texts are the files of the app that get much smaller when they're packed.
+var texts = map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 
 type route2 = func(pattern string, f func(http.ResponseWriter, *http.Request) error)
 
@@ -309,7 +366,8 @@ func (h *Hub) feedRoutes(on route2) {
 		if err != nil {
 			return err
 		}
-		feed, items, err := h.Page(ctx, "", 0, 20)
+		// An app that opened with a feed it had kept goes on with that one, if it's still known here.
+		feed, items, err := h.Page(ctx, r.URL.Query().Get("feed"), 0, 20)
 		if err != nil {
 			return err
 		}

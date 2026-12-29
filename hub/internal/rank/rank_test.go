@@ -147,3 +147,30 @@ func TestOneSiteDoesNotFillTheFeed(t *testing.T) {
 		}
 	}
 }
+
+func TestMakersWaitTheirTurnEvenInAnotherPlace(t *testing.T) {
+	now := time.Now()
+	var pool []Thing
+	// One maker fills the surprises all by itself, twenty others share the rest.
+	for k := range 30 {
+		pool = append(pool, Thing{ID: fmt.Sprintf("s%d", k), Topic: "maps", Source: "Only", Kind: "short", Slot: Surprise, Date: now, Views: 9e8, Weight: 5, Apart: 8})
+	}
+	for m := range 20 {
+		for k := range 5 {
+			pool = append(pool, Thing{ID: fmt.Sprintf("m%dk%d", m, k), Topic: fmt.Sprintf("t%d", m%4), Source: fmt.Sprintf("Maker %d", m), Kind: "short", Slot: []string{Like, New}[m%2], Date: now, Views: 1000, Apart: 8})
+		}
+	}
+	for seed := range uint64(20) {
+		l := Mix(pool, Taste{}, 40, now, seed)
+		if len(l) != 40 {
+			t.Fatalf("%d of 40 places filled", len(l))
+		}
+		last := map[string]int{}
+		for k, x := range l {
+			if was, ok := last[x.Source]; ok && k-was <= 8 {
+				t.Fatalf("seed %d: %s at %d and %d", seed, x.Source, was, k)
+			}
+			last[x.Source] = k
+		}
+	}
+}

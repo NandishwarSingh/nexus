@@ -23,13 +23,15 @@ const (
 var rubbish = []struct {
 	is  *regexp.Regexp
 	why string
+	// mild is no fault of a short: a title and a few tags are all it has to be found by.
+	mild bool
 }{
-	{regexp.MustCompile(`(?i)\b(\d+ ?% off|promo code|coupon|discount|giveaway|sponsored|black friday|flash sale|(?:best|early|holiday|new year) deals?|deals? of the (?:day|week)|price drop|buy now|affiliate|webinar|sale ends|now shipping|now available|pre-?orders?|year-end sale|blu-ray only)\b`), "It's an advert"},
-	{regexp.MustCompile(`(?i)\b(teaser|first look|coming soon|releasing (?:on|tomorrow|today|this|\d)|out now|out tomorrow|pre-?save|stream now|save the date|tickets? (?:on sale|live|out|now)|tour (?:dates|announce\w*|vlog)|see you (?:there|this|in|at)|new video out|promo\b)`), "It only announces something"},
-	{regexp.MustCompile(`(?i)\b(reacts? to|reaction|reacting|roast(?:s|ed|ing)?|trailer (?:review|breakdown)|movie explained|ending explained)\b`), "It's someone reacting to something else"},
-	{regexp.MustCompile(`(?i)\b(net worth|dating|girlfriend|boyfriend|baby bump|spotted with|affair|break-?up rumou?rs?|rumou?rs?|horoscope|zodiac|wardrobe malfunction|flaunts|stuns in|viral (?:video|clip|moment|post)|goes viral|netizens|trolled|slams|box office (?:collection|day)|bigg boss)\b`), "It's gossip"},
-	{regexp.MustCompile(`(?i)(\byou won'?t believe\b|\bhere'?s (?:why|what|how|everything)\b|\beverything (?:we|you) (?:know|need)\b|\bthis is why\b|\bwhat happened next\b|\bshocking\b|\bmust[- ](?:have|watch|see|buy)\b|\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|tips|times|must)\b|\bbest .{3,60} (?:in|of|for) 20\d\d\b)`), "It's written to be clicked, not read"},
-	{regexp.MustCompile(`(?i)(#\w+[^#]*){3,}`), "It's mostly hashtags"},
+	{regexp.MustCompile(`(?i)\b(\d+ ?% off|promo code|coupon|discount|giveaway|sponsored|paid (?:content|partnership|promotion)|black friday|flash sale|(?:best|early|holiday|new year) deals?|deals? of the (?:day|week)|price drop|buy now|affiliate|webinar|sale ends|now shipping|now available|pre-?orders?|year-end sale|blu-ray only|now in paperback|new merch|buy (?:the|my|our) .{0,40}\bbook)\b|\b(?:thank(?:s| you)(?: to)?|powered by) @|#(?:ad|\w*partner|sponsored)\b`), "It's an advert", false},
+	{regexp.MustCompile(`(?i)\b(teaser|first look|coming soon|releasing (?:on|tomorrow|today|this|\d)|out now|out tomorrow|pre-?save|stream now|save the date|tickets? (?:on sale|live|out|now)|tour (?:dates|announce\w*|vlog)|see you (?:there|this|in|at)|new video out|in (?:theat(?:er|re)s|cinemas) (?:now|on|from|this|(?:jan|febr)uary|march|april|may|june|july|august|(?:septem|octo|novem|decem)ber)|promo\b)`), "It only announces something", false},
+	{regexp.MustCompile(`(?i)\b(reacts? to|reaction|reacting|roast(?:s|ed|ing)?|trailer (?:review|breakdown)|movie explained|ending explained)\b`), "It's someone reacting to something else", true},
+	{regexp.MustCompile(`(?i)\b(net worth|dating|girlfriend|boyfriend|baby bump|spotted with|affair|break-?up rumou?rs?|rumou?rs?|horoscope|zodiac|wardrobe malfunction|flaunts|stuns in|viral (?:video|clip|moment|post)|goes viral|netizens|trolled|slams|box office (?:collection|day)|bigg boss)\b`), "It's gossip", false},
+	{regexp.MustCompile(`(?i)(\byou won'?t believe\b|\bhere'?s (?:why|what|how|everything)\b|\beverything (?:we|you) (?:know|need)\b|\bthis is why\b|\bwhat happened next\b|\bshocking\b|\bmust[- ](?:have|watch|see|buy)\b|\b(?:top|best) \d+\b|^\d+ (?:best|top|things|reasons|ways|tips|times|must)\b|\bbest .{3,60} (?:in|of|for) 20\d\d\b)`), "It's written to be clicked, not read", true},
+	{regexp.MustCompile(`(?i)(#\w+[^#]*){3,}`), "It's mostly hashtags", true},
 }
 
 // What fills a community and is only of use to whoever wrote it. The first few are let through when far
@@ -120,9 +122,18 @@ func judge(i Item, s Source, u Usual, opinion string, asks bool, now time.Time) 
 		return out, "It isn't about this topic"
 	}
 	for _, r := range rubbish {
-		if r.is.MatchString(i.Title) {
+		if r.is.MatchString(i.Title) && !(r.mild && i.Kind == "short") {
 			return out, r.why
 		}
+	}
+	if s.Chosen() {
+		if i.Views < enoughViews {
+			return out, "Few people watched it"
+		}
+		if opinion != "" && opinion != "yes" {
+			return out, opinion
+		}
+		return in, ""
 	}
 	if i.Net == "Reddit" {
 		if len(letters.FindAllString(i.Title, 3)) < 3 {
@@ -317,7 +328,7 @@ func (d *DB) Waiting(ctx context.Context) (n int) {
 
 // Unread gives what nobody has an opinion on yet and nothing else speaks against.
 func (d *DB) Unread(ctx context.Context, most int) ([]Item, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE opinion = '' AND kept = 0 AND let = 0 AND source IS NOT NULL AND kind <> 'radio' AND (fit = 1 OR fit = 2 AND refused = 'Not read yet') AND added > ? AND topic IN (SELECT id FROM topics WHERE slot <> 'news') ORDER BY fit DESC, added DESC LIMIT ?`, time.Now().AddDate(0, 0, -14).Unix(), cmp.Or(most, 40))
+	rows, err := d.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE opinion = '' AND kept = 0 AND let = 0 AND source IS NOT NULL AND kind <> 'radio' AND (fit = 1 OR fit = 2 AND refused = 'Not read yet') AND added > ? AND topic IN (SELECT id FROM topics WHERE slot <> 'news') AND source NOT IN (SELECT id FROM sources WHERE instr(url, '`+chosen+`') > 0) ORDER BY fit DESC, added DESC LIMIT ?`, time.Now().AddDate(0, 0, -14).Unix(), cmp.Or(most, 40))
 	if err != nil {
 		return nil, err
 	}

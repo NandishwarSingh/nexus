@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"time"
@@ -9,18 +11,20 @@ import (
 	"github.com/NandishwarSingh/nexus/hub/internal/rank"
 )
 
-// The page that scrolls shows one thing at a time over the whole screen: shorts of the channels
-// that are followed, videos from Reddit, pictures, and short clips of the owner's own.
+// The page that scrolls shows one video at a time over the whole screen: shorts of the channels
+// that are followed, videos from Reddit, and short clips of the owner's own.
 
 const (
 	clip     = 180 // seconds an own video may have to count as a clip
 	fewLeft  = 12  // with fewer new things than this, ones from before may come round again
 	upAgain  = 30
 	oldPrice = 0.25 // and they wait behind the new ones
+	apart    = 30   // videos between two of the same maker, when there are enough of them
+	shortAge = 10   // days a short counts as old at most: a good one is as good years later
 )
 
-// inReel picks what fills a screen by itself.
-const inReel = `(kind = 'short' OR kind = 'post' AND src <> '' OR kind IN ('picture', 'comic') OR kind = 'post' AND net = 'Reddit' AND img <> '' AND yt = '')`
+// inReel picks the videos that fill a screen.
+const inReel = `(kind = 'short' OR kind = 'post' AND src <> '')`
 
 func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[string]View, error) {
 	ts, err := h.topics(ctx)
@@ -30,10 +34,23 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 	now := time.Now()
 	m, skip, off := h.past(ctx, line, now)
 	marks := h.marksNow(ctx)
-	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR source IS NULL OR kind IN ('picture', 'comic')) AND `+inReel+` AND `+ready+` AND img_state = 'ok' ORDER BY date DESC LIMIT 3000`, now.Add(-120*24*time.Hour).Unix())
+	items, err := h.DB.Items(ctx, `WHERE (date > ? OR kept = 1 OR source IS NULL OR kind = 'short') AND `+inReel+` AND `+ready+` AND img_state = 'ok' ORDER BY date DESC LIMIT 8000`, now.Add(-120*24*time.Hour).Unix())
 	if err != nil {
 		return nil, nil, err
 	}
+	// A field where many people make short videos gets more places than one with a single channel.
+	makers := map[string]map[string]bool{}
+	for _, i := range items {
+		if makers[i.Topic] == nil {
+			makers[i.Topic] = map[string]bool{}
+		}
+		makers[i.Topic][i.By] = true
+	}
+	everyone := map[string]bool{}
+	for _, l := range makers {
+		maps.Copy(everyone, l)
+	}
+	wait := min(apart, max(len(everyone)/3, 1))
 	views := map[string]View{}
 	var pool, before []rank.Thing
 	for _, i := range items {
@@ -41,7 +58,10 @@ func (h *Hub) chooseReel(ctx context.Context, line *line) ([]rank.Thing, map[str
 		if off[i.Topic] || t.Slot == "news" || t.Slot == "" || t.Weight <= 0 {
 			continue
 		}
-		thing, v := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: counts(i, now), Views: i.Views, Likes: i.Likes, Weight: t.Weight}, h.view(i, ts, false)
+		thing, v := rank.Thing{ID: i.ID, Topic: i.Topic, Source: i.By, Kind: i.Kind, Slot: t.Slot, Date: counts(i, now), Views: i.Views, Likes: i.Likes, Weight: t.Weight * math.Sqrt(float64(len(makers[i.Topic]))), Apart: wait}, h.view(i, ts, false)
+		if old := now.AddDate(0, 0, -shortAge); i.Kind == "short" && thing.Date.Before(old) {
+			thing.Date = old
+		}
 		marks.onto(&v, &thing)
 		switch {
 		case !skip[i.ID]:

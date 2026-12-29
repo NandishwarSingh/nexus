@@ -67,6 +67,8 @@ type line struct {
 	seed uint64
 	// reel is the page that scrolls one thing at a time, with its own things in it.
 	reel bool
+	// makers are who made what's in it, in the same order.
+	makers []string
 }
 
 // View is an item the way the app reads it.
@@ -529,7 +531,7 @@ func (h *Hub) page(ctx context.Context, name string, reel bool, at, n int) (stri
 		l = &line{seed: binary.BigEndian.Uint64(b), reel: reel}
 		h.lines[name] = l
 		h.order = append(h.order, name)
-		most := 12
+		most := 40
 		if h.Guest {
 			most = 300
 		}
@@ -546,13 +548,15 @@ func (h *Hub) page(ctx context.Context, name string, reel bool, at, n int) (stri
 		}
 		// Whole tens, so every ten keeps its four, four and two.
 		want := (at + n - len(l.ids) + 9) / 10 * 10
-		next := rank.Mix(pool, h.taste(ctx), want, time.Now(), l.seed+uint64(len(l.ids)))
+		taste := h.taste(ctx)
+		taste.Late = l.makers
+		next := rank.Mix(pool, taste, want, time.Now(), l.seed+uint64(len(l.ids)))
 		out, err := h.Views(ctx, l.ids[at:])
 		if err != nil {
 			return "", nil, err
 		}
 		for _, t := range next {
-			l.ids = append(l.ids, t.ID)
+			l.ids, l.makers = append(l.ids, t.ID), append(l.makers, t.Source)
 			out = append(out, views[t.ID])
 		}
 		return name, out, nil

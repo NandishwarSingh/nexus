@@ -119,6 +119,20 @@ type Source struct {
 	Must, Never string
 }
 
+// chosen is how the address of a list looks that holds the shorts of a channel people watched most.
+const chosen = "playlist_id=UUPS"
+
+// Chosen says that a source only brings what a channel's own viewers watched most. Millions have
+// judged those already, so nobody has to read their titles first.
+func (s Source) Chosen() bool { return strings.Contains(s.URL, chosen) }
+
+// Adopt moves something that came another way before to a source that vouches for it. Whatever was
+// said about it when nobody knew how many people like it doesn't count any more.
+func (d *DB) Adopt(ctx context.Context, s Source, url string) error {
+	_, err := d.ExecContext(ctx, `UPDATE items SET source = ?, topic = ?, opinion = '' WHERE url = ? AND source <> ? AND kept = 0 AND mine = 0 AND let = 0`, s.ID, s.Topic, Canonical(url), s.ID)
+	return err
+}
+
 type Comment struct {
 	Who  string `json:"who"`
 	Text string `json:"text"`

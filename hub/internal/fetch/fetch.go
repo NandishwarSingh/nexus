@@ -148,6 +148,10 @@ func (f *Fetcher) one(ctx context.Context, s store.Source) {
 		}
 		if isNew {
 			fresh++
+		} else if s.Chosen() {
+			if err := f.DB.Adopt(ctx, s, i.URL); err != nil {
+				f.Log.Warn("couldn't move an item", "source", s.Title, "err", err)
+			}
 		}
 	}
 	if len(items) > 0 {

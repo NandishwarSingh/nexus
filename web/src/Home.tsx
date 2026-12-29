@@ -7,7 +7,7 @@ import { ListCard } from "./Playlists";
 import { Post } from "./Post";
 import { Live, News, Rail, Shelf, Songs, Trials } from "./Rail";
 import { go } from "./route";
-import { load, more, useStore } from "./store";
+import { fresh, load, more, useStore } from "./store";
 
 const FILTERS = [["all", "All"], ["news", "News"], ["read", "Articles"], ["posts", "Posts"], ["songs", "Songs"], ["videos", "Videos"], ["listen", "Podcasts and radio"], ["look", "Pictures and comics"], ["new", "Something new"]];
 
@@ -31,7 +31,7 @@ function Notice() {
   if (away) return <div className="nx-notice"><i /><p>The home lab is out of reach. This is from {ago(at)}, and nothing you tap is kept.</p><Button size="sm" variant="secondary" onClick={() => void load()}>Try again</Button></div>;
   if (!vault.password && !vault.board) return <div className="nx-notice"><I.Lock size={19} /><p>Choose your master password, so your likes and files are locked.</p><Button size="sm" variant="primary" onClick={() => go("/lock")}>Choose it</Button></div>;
   if (!vault.open) return <div className="nx-notice"><I.Lock size={19} /><p>Locked. Likes, history and files come back when you open it.</p><Button size="sm" variant="primary" onClick={() => go("/lock")}>Unlock</Button></div>;
-  if (stale) return <div className="nx-notice"><i data-slot="new" /><p>New things came in.</p><Button size="sm" variant="secondary" onClick={() => { scrollTo({ top: 0 }); void load(); }}>Show them</Button></div>;
+  if (stale) return <div className="nx-notice"><i data-slot="new" /><p>New things came in.</p><Button size="sm" variant="secondary" onClick={fresh}>Show them</Button></div>;
   return null;
 }
 

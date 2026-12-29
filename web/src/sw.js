@@ -1,4 +1,4 @@
-/* Keeps the app itself and the pictures it has shown on the phone, so it opens with no network.
+/* Keeps the app itself and the pictures it has shown on the phone, so it opens at once and with no network.
  * Nothing personal is kept here: answers from the hub are never stored by this file. */
 const SHELL = "shell-__MARK__", PICS = "pictures-1", FEED = "feed-1";
 const FILES = __FILES__;
@@ -28,12 +28,9 @@ addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
   if (u.pathname.startsWith("/img/")) return e.respondWith(picture(e.request));
   if (u.pathname.startsWith("/assets/") || u.pathname.startsWith("/icons/") || u.pathname === "/favicon.svg") return e.respondWith(caches.match(e.request).then((r) => r ?? fetch(e.request)));
-  // The page itself comes from the hub when it answers quickly, and from the phone when it doesn't.
-  if (e.request.mode === "navigate" && !/^\/(api|file|media|art|radio|mcp)/.test(u.pathname)) {
-    e.respondWith((async () => {
-      const slow = new Promise((_, no) => setTimeout(no, 3500));
-      try { const r = await Promise.race([fetch(e.request), slow]); if (r.ok) return r; } catch { /* the phone's copy, then */ }
-      return (await caches.match("/")) ?? fetch(e.request);
-    })());
+  // The page always comes from the phone, so opening the app never waits for the network. A new build
+  // comes in behind it and takes over the next time the app is put away.
+  if (e.request.mode === "navigate" && !/^\/(api|copy|file|media|art|radio|mcp)(\/|$)/.test(u.pathname)) {
+    e.respondWith(caches.open(SHELL).then((c) => c.match("/")).then((r) => r ?? fetch(e.request)));
   }
 });

@@ -9,12 +9,12 @@ import { LockPage } from "./Lock";
 import { MapPage } from "./Map";
 import { AddDialog, ClaudePage, DoorPage, SearchPage, StatusPage, TalkPage, YouPage } from "./Pages";
 import { go, useRoute } from "./route";
-import { ScrollPage } from "./Scroll";
+import { ScrollPage, warm } from "./Scroll";
 import { TastePage } from "./Taste";
 import { Stage } from "./Stage";
 import { ListDialog, ListPage } from "./Playlists";
 import { BookmarksPage, HowPage, SavePage } from "./Bookmarks";
-import { back, load, onSay, useStore } from "./store";
+import { back, load, onSay, prepare, useStore } from "./store";
 import { TopicPage } from "./Topic";
 import { UploadChip, UploadPage } from "./Upload";
 
@@ -40,10 +40,18 @@ export function App() {
   useEffect(() => onSay((t) => toast({ title: t })), [toast]);
   useEffect(() => {
     void load();
-    const f = () => { if (!document.hidden) back(); };
+    const f = () => { if (document.hidden) void prepare(); else back(); };
     document.addEventListener("visibilitychange", f); addEventListener("online", f);
     return () => { document.removeEventListener("visibilitychange", f); removeEventListener("online", f); };
   }, []);
+
+  // Once the first page stands, the Scroll page gets ready behind it. What it has stays while the app is open.
+  const [reels, setReels] = useState(false);
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const soon = window.setTimeout(() => { void warm().then(() => setReels(true)); }, 1200), later = window.setTimeout(() => void prepare(), 25000);
+    return () => { clearTimeout(soon); clearTimeout(later); };
+  }, [phase]);
 
   // Going back puts you where you were, a new page starts at the top.
   useLayoutEffect(() => {
@@ -85,7 +93,7 @@ export function App() {
         {phase === "loading" && !["lock", "status"].includes(page) && <main className="nx-home"><div className="nx-chips" /><div className="nx-feed"><Ghosts /></div></main>}
         {phase === "failed" && page !== "lock" && <main className="nx-page nx-locked"><I.Pulse size={34} /><h1>{guest ? "It isn't answering" : "The home lab isn't answering"}</h1><p>{problem}</p><Button variant="primary" onClick={() => void load()}>Try again</Button></main>}
         {phase === "ready" && page === "home" && <HomePage />}
-        {phase === "ready" && page === "scroll" && <ScrollPage />}
+        {phase === "ready" && (reels || page === "scroll") && <ScrollPage on={page === "scroll"} />}
         {phase === "ready" && page === "item" && <ItemPage key={id} id={id} />}
         {page === "t" && <TopicPage key={id} id={id} />}
         {phase === "ready" && page === "map" && <MapPage id={id} />}

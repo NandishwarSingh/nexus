@@ -1,4 +1,4 @@
-import { AWAY, Refused, read } from "./api";
+import { read } from "./api";
 
 export type Kind = "video" | "song" | "film" | "article" | "post" | "picture" | "radio" | "podcast" | "comic" | "program" | "episode" | "short";
 /** like: 4 in 10. surprise: 4 in 10, one step from something liked. new: 2 in 10. */
@@ -36,6 +36,13 @@ export interface Boot {
   topics: Topic[]; headlines: Item[]; mix: Item[]; stations: Item[]; feed: { name: string; items: Item[] };
   marks: Marks; vault: Vault; claude: boolean; map: { nodes: number; links: number }; at: string;
 }
+/** What the phone keeps to open with. It's put on screen before the hub has said anything. */
+interface Kept extends Omit<Boot, "marks" | "map"> {
+  /** It was on screen before, so the next opening should bring something else. */
+  used: boolean;
+  reel: Reel;
+}
+export interface Reel { name: string; items: Item[] }
 
 /** Somebody else is looking. The hub gives them only the feed and the map, so the app leaves the rest out. */
 export const guest = typeof document !== "undefined" && document.documentElement.hasAttribute("data-guest");
@@ -60,29 +67,53 @@ function put(b: Pick<Boot, "topics" | "headlines" | "mix" | "stations">) {
   headlines = learn(b.headlines); mix = learn(b.mix); stations = learn(b.stations);
 }
 
-/* The last feed stays on the phone, without likes, history or anything else that's personal,
- * so there is something to read when the home lab is out of reach. */
+/* A feed stays on the phone, without likes, history or anything else that's personal. The app opens
+ * with it at once, and it's there to read when the home lab is out of reach. */
 const LAST = "/last-feed";
-async function keep(b: Boot) {
-  if (guest || !("caches" in window)) return;
-  const { topics, headlines, mix, stations, feed, at } = b;
-  const open = (l: Item[]) => l.filter((i) => !i.lib).map(({ note, aim, ...i }) => i);
+const NOBODY: Marks = { votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {} };
+const open = (l: Item[]) => l.filter((i) => !i.lib).map(({ note, aim, ...i }) => i);
+let had: Kept | undefined;
+
+async function write(k: Kept) {
+  had = k;
   const c = await caches.open("feed-1");
-  await c.put(LAST, new Response(JSON.stringify({ topics, headlines, mix: open(mix), stations, feed: { name: "", items: open(feed.items) }, at }), { headers: { "Content-Type": "application/json" } }));
+  await c.put(LAST, new Response(JSON.stringify(k), { headers: { "Content-Type": "application/json" } }));
+}
+async function keep(b: Boot, reel: Reel, used: boolean) {
+  if (guest || !("caches" in window)) return;
+  const { topics, headlines, mix, stations, feed, vault, claude, at } = b;
+  await write({ topics, headlines, mix: open(mix), stations, feed: { name: feed.name, items: open(feed.items) }, vault: { open: vault.open, password: vault.password, board: vault.board }, claude, at, used, reel: { name: reel.name, items: open(reel.items) } });
 }
 
-export async function boot(): Promise<{ boot: Boot; away: boolean }> {
+/** What the phone has, for the moment before the hub answers. */
+export async function last(): Promise<{ boot: Boot; used: boolean; reel: Reel } | undefined> {
+  if (guest || !("caches" in window)) return;
   try {
-    const b = await read<Boot>("boot");
-    put(b); void keep(b).catch(() => {});
-    return { boot: b, away: false };
-  } catch (e) {
-    const had = (e as Refused).code === AWAY && "caches" in window ? await caches.match(LAST) : undefined;
-    if (!had) throw e;
-    const b = (await had.json()) as Boot;
-    put(b);
-    return { boot: { ...b, marks: { votes: {}, saved: [], seen: [], muted: [], followed: [], kept: {} }, vault: { open: false, password: true, board: false }, claude: false, map: { nodes: 0, links: 0 } }, away: true };
-  }
+    const r = await (await caches.open("feed-1")).match(LAST);
+    const k = r && ((await r.json()) as Kept);
+    // One that an older app left behind has no feed to go on with.
+    if (!k?.feed?.items?.length || !k.vault) return;
+    had = k; put(k);
+    return { boot: { ...k, marks: NOBODY, map: { nodes: 0, links: 0 } }, used: k.used, reel: k.reel ?? { name: "", items: [] } };
+  } catch { return; }
+}
+/** Its feed has been on screen now. */
+export const usedUp = () => { if (had && !had.used) void write({ ...had, used: true }).catch(() => {}); };
+
+/** Asks the hub. With the name of a feed it goes on with that one. */
+export async function boot(feed = ""): Promise<Boot> {
+  const b = await read<Boot>(`boot${feed && `?feed=${feed}`}`);
+  put(b);
+  return b;
+}
+
+/** Fetches what the app will open with next time, with its pictures, while nobody is waiting for it. */
+export async function ahead() {
+  if (guest || !("caches" in window)) return;
+  const [b, r] = await Promise.all([read<Boot>("boot"), read<{ name: string; items: Item[] | null }>("reel?n=12")]);
+  await keep(b, { name: r.name, items: r.items ?? [] }, false);
+  const pics = [...b.feed.items.slice(0, 8), ...(r.items ?? []).slice(0, 4)].flatMap((i) => (i.img?.startsWith("/img/") ? [i.img] : []));
+  await Promise.allSettled(pics.map((p) => fetch(p)));
 }
 
 /* ------------------------------------------------------------------- words -- */

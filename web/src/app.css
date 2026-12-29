@@ -576,17 +576,22 @@ ul, ol { list-style: none; }
 /* One thing over the whole screen. Dark in both themes, like a cinema. */
 .nx-reel { position: fixed; inset: var(--nx-top) 0 var(--nx-bottom) var(--nx-side); overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
 .nx-reel::-webkit-scrollbar { display: none; }
+/* Closed, it stays behind the page with its first video loaded, so it opens running. */
+.nx-scroll:not([data-open]) { position: fixed; inset: 0; z-index: -1; visibility: hidden; pointer-events: none; }
 .nx-reel > section { position: relative; height: 100%; padding: 6px 0 18px; display: grid; justify-items: center; scroll-snap-align: start; scroll-snap-stop: always; }
 .nx-reel__live { position: absolute; left: 0; right: 0; height: 100%; padding: 6px 0 18px; display: grid; justify-items: center; pointer-events: none; opacity: 0; z-index: 1; }
-.nx-reel__live[data-on] { opacity: 1; transition: opacity 140ms; }
+.nx-reel__live[data-playing] { opacity: 1; transition: opacity 90ms; }
 .nx-reel__frame { position: relative; min-height: 0; height: 100%; aspect-ratio: 9 / 16; border-radius: var(--nx-r); background: #0c0b09; color: #f6f4ee; }
 .nx-reel__frame[data-wide] { aspect-ratio: auto; width: min(1040px, calc(100% - 250px)); }
 .nx-reel__frame > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: var(--nx-r); }
 .nx-reel__frame > img[data-fill] { object-fit: cover; }
-.nx-reel__frame[data-kind="comic"] > img { background: #fff; padding: 20px 14px 150px; }
 .nx-reel__live :is(video, .nx-reel__tube, iframe) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: var(--nx-r); background: #0c0b09; }
 .nx-reel__live [hidden] { display: none; }
-.nx-reel__live .nx-reel__frame { overflow: hidden; } .nx-reel__live .nx-reel__tube { inset: -64px 0; height: auto; } /* YouTube writes its own title along the top */
+.nx-reel__live .nx-reel__frame { overflow: hidden; } 
+/* YouTube writes its title along the top and a sign in the middle whenever a video starts. Drawn at twice the size
+ * and shown at half, the sign is small and the title lies above the edge. */
+.nx-reel__live .nx-reel__tube { inset: -34px auto auto 0; width: 200%; height: calc(200% + 136px); transform: scale(0.5); transform-origin: 0 0; border-radius: 0; }
+.nx-reel__live .nx-reel__tube iframe { border-radius: 0; }
 .nx-reel__tap { position: absolute; inset: 0; z-index: 2; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 /* Dark behind the words only as far as they need it to be read. */
 .nx-reel__words { position: absolute; inset: auto 0 0; z-index: 3; padding: 74px 16px 18px; border-radius: 0 0 var(--nx-r) var(--nx-r); background: linear-gradient(to top, rgb(12 11 9 / 0.86), rgb(12 11 9 / 0.62) 55%, transparent); pointer-events: none; }
@@ -600,7 +605,6 @@ ul, ol { list-style: none; }
 .nx-reel__words h2[data-all] button { -webkit-line-clamp: 14; white-space: pre-line; }
 .nx-reel__words h2 button:focus-visible { outline: 2px solid #f6f4ee; outline-offset: 2px; }
 .nx-reel__words .nx-tag { color: rgb(246 244 238 / 0.78); } .nx-reel__words .nx-tag b { color: inherit; } .nx-reel__words .nx-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-reel__credit { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; color: rgb(246 244 238 / 0.7); }
 .nx-reel__acts { position: absolute; left: calc(100% + 14px); bottom: 0; z-index: 3; display: grid; gap: 6px; justify-items: center; color: var(--hos-fg); }
 .nx-reel__acts > :is(button, a, span) { display: grid; justify-items: center; align-content: center; gap: 3px; width: 60px; min-height: 58px; height: auto; padding: 5px 0; border: 0; border-radius: var(--nx-r); background: none; font-size: 13px !important; line-height: 16px !important; font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color 120ms, transform 120ms var(--nx-ease); }
 .nx-reel__acts > :is(button, a):hover { background: var(--hos-surface-active); }

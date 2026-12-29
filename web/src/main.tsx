@@ -10,7 +10,11 @@ import { App } from "./App";
 import { guest } from "./data";
 
 if (!guest && "serviceWorker" in navigator && import.meta.env.PROD) {
-  void navigator.serviceWorker.register("/sw.js");
+  void navigator.serviceWorker.register("/sw.js").then((r) => {
+    // An app that stays open for days still hears of a new build.
+    let last = Date.now();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - last > 15 * 60e3) { last = Date.now(); void r.update().catch(() => {}); } });
+  });
   // A new build takes over at the next quiet moment, not in the middle of something.
   let fresh = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => { fresh = true; });

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { Refused, api, read } from "./api";
-import { type Boot, type Marks, type Vault, boot, byId, guest, learn, mix, topicOf } from "./data";
+import { AWAY, Refused, api, read } from "./api";
+import { type Boot, type Marks, type Reel, type Vault, ahead, boot, byId, guest, last, learn, mix, topicOf, usedUp } from "./data";
 
 export interface State extends Marks {
   /** What the app is doing about its data. */
@@ -36,7 +36,7 @@ const subs = new Set<() => void>();
 export const get = () => state;
 export function set(p: Partial<State>) {
   state = { ...state, ...p };
-  if (p.vault || p.away !== undefined || p.at !== undefined) state.top = { vault: state.vault, away: state.away, at: state.at, stale: false };
+  if (!p.top && (p.vault || p.away !== undefined || p.at !== undefined)) state.top = { vault: state.vault, away: state.away, at: state.at, stale: false };
   subs.forEach((f) => f());
 }
 export function useStore<T>(pick: (s: State) => T): T {
@@ -53,12 +53,66 @@ const fail = (e: unknown) => {
 
 /* -------------------------------------------------------------------- feed -- */
 
-function take(b: Boot, away: boolean) {
-  set({ phase: "ready", problem: "", away, at: b.at, ...b.marks, vault: b.vault, claude: b.claude, feed: { name: b.feed.name, ids: learn(b.feed.items), more: !away && b.feed.items.length > 0, loading: false }, rev: state.rev + 1 });
+const list = (b: Boot) => ({ name: b.feed.name, ids: learn(b.feed.items), more: b.feed.items.length > 0, loading: false });
+/** What the hub sent while something older was being read. It waits until it's asked for. */
+let waiting: Boot | null = null;
+
+function take(b: Boot) {
+  waiting = null;
+  set({ phase: "ready", problem: "", away: false, at: b.at, ...b.marks, vault: b.vault, claude: b.claude, feed: list(b), rev: state.rev + 1 });
 }
+
+/** The Scroll page starts with these. */
+export const reel: { first: Reel } = { first: { name: "", items: [] } };
+
+/* The app opens with what the phone kept, and the hub's own answer goes in underneath it: likes and
+ * topics at once, a new feed only when nobody has begun to read the one that's there. */
+async function open() {
+  const had = await last();
+  if (!had || state.phase !== "loading") return;
+  reel.first = had.reel;
+  const b = had.boot;
+  set({ phase: "ready", at: b.at, vault: b.vault, claude: b.claude, feed: list(b), rev: state.rev + 1 });
+  usedUp();
+  return had;
+}
+const untouched = () => scrollY < 60 && !state.now && /^#?\/?$/.test(location.hash);
+
 export async function load() {
-  try { const { boot: b, away } = await boot(); take(b, away); }
-  catch (e) { if (state.phase === "ready") fail(e); else set({ phase: "failed", problem: (e as Error).message }); }
+  const had = state.phase === "loading" ? await open() : undefined;
+  // One that wasn't on screen before is as good as a new one, unless it has been lying around.
+  const goOn = !!had && !had.used && Date.now() - Date.parse(had.boot.at) < 3 * 3600e3;
+  const begun = state.feed.name;
+  try {
+    const b = await boot(goOn ? had.boot.feed.name : "");
+    if (!had) return take(b);
+    // Taps made before the hub answered count on top of what it knew.
+    const { votes, saved } = state;
+    const marks: Marks = { ...b.marks, votes: { ...b.marks.votes, ...votes }, saved: [...saved, ...b.marks.saved.filter((i) => !saved.includes(i))] };
+    const same = b.feed.name === begun;
+    if (!same && untouched() && state.feed.name === begun) return take({ ...b, marks });
+    learn(b.feed.items);
+    waiting = same ? null : b;
+    set({ away: false, ...marks, vault: b.vault, claude: b.claude, at: b.at, rev: state.rev + 1 });
+    if (!same) set({ top: { ...state.top, stale: true } });
+  } catch (e) {
+    if (state.phase !== "ready") {
+      // Nothing was kept, or it's still being looked for.
+      return set({ phase: "failed", problem: (e as Error).message });
+    }
+    if ((e as Refused).code === AWAY) set({ away: true, at: state.at, feed: { ...state.feed, more: false } }); else fail(e);
+  }
+}
+/** Puts what came in on screen. */
+export function fresh() { scrollTo({ top: 0 }); if (waiting) take(waiting); else void load(); }
+
+/* What the app opens with next time is fetched while it's in use, and again when it's put away, so it's
+ * neither old nor something that was already read. */
+let looked = 0;
+export async function prepare() {
+  if (state.phase !== "ready" || state.away || Date.now() - looked < 30e3) return;
+  looked = Date.now();
+  await ahead().catch(() => { looked = 0; });
 }
 
 /* After half an hour away there is something new. At the top of a quiet feed it just

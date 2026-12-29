@@ -143,7 +143,7 @@ export function MapPage({ id }: { id: string }) {
             <h1>Map</h1>
             <p className="nx-quiet">Everything in Nexus and how it hangs together. Tap a name to see what it touches.</p>
             <h2>{guest ? "Start from a favourite" : "Start from something you like"}</h2>
-            <div className="nx-map__start">{topics.filter((t) => t.slot === "like" && t.node && nodeOf[t.node]).slice(0, 5).map((t) => <Button key={t.id} size="sm" variant="secondary" onClick={() => go(`/map/${t.node}`)}>{t.name}</Button>)}</div>
+            <div className="nx-map__start">{topics.filter((t) => t.slot === "like" && t.node && t.sources.length > 0).slice(0, 8).map((t) => <Button key={t.id} size="sm" variant="secondary" onClick={() => go(`/map/${t.node}`)}>{t.name}</Button>)}</div>
             <ul className="nx-key"><li data-slot="like"><i />{guest ? "A favourite" : "You like it"}</li><li data-slot="surprise"><i />A close surprise</li><li data-slot="new"><i />{guest ? "Being tried out" : "New to you"}</li></ul>
           </>
         ) : (
